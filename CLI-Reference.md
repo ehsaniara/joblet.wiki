@@ -1,28 +1,32 @@
-# CLI Reference
+# RNX CLI Reference
 
-Complete command-line interface reference for the Job Worker CLI client.
+Complete command-line interface reference for the RNX (Remote eXecution) CLI client.
 
 ## 🔧 Global Options
 
 ### Connection Options
 
 ```bash
-# Server connection
---server, -s <host:port>    # Server address (default: 192.168.1.161:50051)
+# Configuration file
+--config <path>                 # Path to RNX config file (default: auto-discover)
 
-# Certificate authentication (mutual TLS required)
---cert <path>               # Client certificate file
---key <path>                # Client private key file
---ca <path>                 # CA certificate file
+# Node selection
+--node <name>                   # Node name from config file (default: "default")
+
+# Legacy direct connection (deprecated)
+--server <host:port>            # Direct server address (not recommended)
+--cert <path>                   # Client certificate file (for direct connection)
+--key <path>                    # Client private key file (for direct connection)  
+--ca <path>                     # CA certificate file (for direct connection)
 ```
 
 ### Global Flags
 
 ```bash
---help, -h                  # Show help information
---version, -v               # Show version information
---verbose                   # Enable verbose output
---quiet, -q                 # Suppress non-essential output
+--help, -h                      # Show help information
+--version, -v                   # Show version information
+--verbose                       # Enable verbose output
+--quiet, -q                     # Suppress non-essential output
 ```
 
 ## 📋 Commands Overview
@@ -34,6 +38,8 @@ Complete command-line interface reference for the Job Worker CLI client.
 | `list`   | List all jobs     | Admin, Viewer  |
 | `log`    | Stream job logs   | Admin, Viewer  |
 | `stop`   | Terminate a job   | Admin only     |
+| `nodes`  | List config nodes | Any            |
+| `config-help` | Show config examples | Any       |
 
 ## 🚀 run - Execute Jobs
 
@@ -42,7 +48,7 @@ Execute commands remotely with optional resource constraints.
 ### Syntax
 
 ```bash
-cli run [FLAGS] <command> [args...]
+rnx run [FLAGS] <command> [args...]
 ```
 
 ### Resource Limit Flags
@@ -51,6 +57,7 @@ cli run [FLAGS] <command> [args...]
 --max-cpu=<percent>         # CPU limit as percentage (default: 100)
 --max-memory=<megabytes>    # Memory limit in MB (default: 512)
 --max-iobps=<bytes>         # I/O bandwidth limit in bytes/second (default: 0=unlimited)
+--cpu-cores=<cores>         # CPU cores specification (default: all cores)
 ```
 
 ### Examples
@@ -59,55 +66,58 @@ cli run [FLAGS] <command> [args...]
 
 ```bash
 # Simple command
-cli run echo "Hello, World!"
+rnx run echo "Hello, World!"
 
 # Command with arguments
-cli run ls -la /tmp
+rnx run ls -la /tmp
 
 # Complex command with quotes
-cli run bash -c "for i in {1..5}; do echo 'Count: $i'; sleep 1; done"
+rnx run bash -c "for i in {1..5}; do echo 'Count: $i'; sleep 1; done"
 ```
 
 #### Resource-Limited Execution
 
 ```bash
 # CPU limited to 50% of one core
-cli run --max-cpu=50 python3 cpu_intensive.py
+rnx run --max-cpu=50 python3 cpu_intensive.py
 
 # Memory limited to 1GB
-cli run --max-memory=1024 java -Xmx900m -jar large-app.jar
+rnx run --max-memory=1024 java -Xmx900m -jar large-app.jar
 
 # I/O limited to 10MB/s
-cli run --max-iobps=10000000 dd if=/dev/zero of=/tmp/test bs=1M count=100
+rnx run --max-iobps=10000000 dd if=/dev/zero of=/tmp/test bs=1M count=100
+
+# CPU cores limited to specific cores
+rnx run --cpu-cores="0-3" stress --cpu 4
 
 # Combined limits
-cli run --max-cpu=200 --max-memory=2048 --max-iobps=50000000 video-processor input.mp4
+rnx run --cpu-cores="2-3" --max-cpu=150 --max-memory=2048 --max-iobps=50000000 video-processor input.mp4
 ```
 
 #### Network-Enabled Services
 
 ```bash
 # Web server (uses host networking)
-cli run python3 -m http.server 8080
+rnx run python3 -m http.server 8080
 
 # Database server
-cli run redis-server --port 6379
+rnx run redis-server --port 6379
 
 # API server with custom configuration
-cli run node server.js --port=3000 --env=production
+rnx run node server.js --port=3000 --env=production
 ```
 
 #### Development Tools
 
 ```bash
 # Run tests
-cli run --max-memory=1024 npm test
+rnx run --max-memory=1024 npm test
 
 # Build application
-cli run --max-cpu=400 make -j4
+rnx run --max-cpu=400 make -j4
 
 # Start development environment
-cli run docker-compose up -d
+rnx run docker-compose up -d
 ```
 
 ### Response Format
@@ -123,7 +133,8 @@ cli run docker-compose up -d
   "startTime": "2025-01-20T10:30:15Z",
   "maxCPU": 100,
   "maxMemory": 512,
-  "maxIOBPS": 0
+  "maxIOBPS": 0,
+  "cpuCores": "0-3"
 }
 ```
 
@@ -135,6 +146,16 @@ cli run docker-compose up -d
 - **50-100%**: Standard applications, web servers
 - **100-200%**: CPU-intensive tasks, builds
 - **200%+**: Heavy computational work, video processing
+
+#### CPU Core Specification
+
+| Format | Description | Cores Used |
+|--------|-------------|------------|
+| `"0"` | Single core | Core 0 only |
+| `"0-3"` | Core range | Cores 0, 1, 2, 3 |
+| `"1,3,5"` | Specific cores | Cores 1, 3, 5 only |
+| `"0-1,4-5"` | Multiple ranges | Cores 0, 1, 4, 5 |
+| `""` or omitted | No restriction | All available cores |
 
 #### Memory Limits
 
@@ -157,14 +178,14 @@ Retrieve detailed information about a specific job.
 ### Syntax
 
 ```bash
-cli status <job-id>
+rnx status <job-id>
 ```
 
 ### Examples
 
 ```bash
 # Get job status
-cli status 12345
+rnx status 12345
 
 # Example output:
 # Id: 12345
@@ -199,20 +220,22 @@ Display summary of all jobs with their current status.
 ### Syntax
 
 ```bash
-cli list
+rnx list
 ```
 
 ### Examples
 
 ```bash
 # List all jobs
-cli list
+rnx list
 
 # Example output:
-# 1 RUNNING StartTime: 2025-01-20T10:30:15Z Command: python3 script.py
-# 2 COMPLETED StartTime: 2025-01-20T10:25:00Z Command: echo Hello
-# 3 FAILED StartTime: 2025-01-20T10:20:45Z Command: invalid-command
-# 4 STOPPED StartTime: 2025-01-20T10:15:30Z Command: long-running-task
+# ID  STATUS     START TIME           COMMAND
+# --  ---------  -------------------  ---------------------------
+# 1   RUNNING    2025-01-20 10:30:15  python3 script.py
+# 2   COMPLETED  2025-01-20 10:25:00  echo Hello
+# 3   FAILED     2025-01-20 10:20:45  invalid-command
+# 4   STOPPED    2025-01-20 10:15:30  long-running-task
 ```
 
 ### Output Format
@@ -225,13 +248,13 @@ cli list
 
 ```bash
 # Filter running jobs (using shell tools)
-cli list | grep RUNNING
+rnx list | grep RUNNING
 
 # Count jobs by status
-cli list | cut -d' ' -f2 | sort | uniq -c
+rnx list | awk '{print $2}' | sort | uniq -c
 
 # Get job IDs only
-cli list | cut -d' ' -f1
+rnx list | awk '{print $1}'
 ```
 
 ## 📜 log - Stream Job Output
@@ -241,7 +264,7 @@ Stream real-time output from job execution.
 ### Syntax
 
 ```bash
-cli log [FLAGS] <job-id>
+rnx log [FLAGS] <job-id>
 ```
 
 ### Flags
@@ -257,26 +280,26 @@ cli log [FLAGS] <job-id>
 
 ```bash
 # Stream logs in real-time
-cli log 12345
+rnx log 12345
 
 # Show existing logs only
-cli log --no-follow 12345
+rnx log --no-follow 12345
 ```
 
 #### Advanced Log Management
 
 ```bash
 # Follow logs with timestamp (using shell tools)
-cli log 12345 | while read line; do
+rnx log 12345 | while read line; do
     echo "$(date): $line"
 done
 
 # Save logs to file while viewing
-cli log 12345 | tee job-12345.log
+rnx log 12345 | tee job-12345.log
 
 # Monitor multiple jobs
-for job in $(cli list | grep RUNNING | cut -d' ' -f1); do
-    cli log $job > "job-$job.log" &
+for job in $(rnx list | grep RUNNING | awk '{print $1}'); do
+    rnx log $job > "job-$job.log" &
 done
 ```
 
@@ -299,14 +322,14 @@ Gracefully terminate a running job.
 ### Syntax
 
 ```bash
-cli stop <job-id>
+rnx stop <job-id>
 ```
 
 ### Examples
 
 ```bash
 # Stop a running job
-cli stop 12345
+rnx stop 12345
 
 # Example output:
 # Job stopped successfully:
@@ -332,120 +355,159 @@ cli stop 12345
 }
 ```
 
-## 🔐 Authentication Examples
+## 🏢 nodes - List Configuration Nodes
 
-### Certificate Setup
+Display all configured nodes and their connection details.
+
+### Syntax
 
 ```bash
-# Using custom certificate paths
-cli --cert=/path/to/admin-cert.pem \
-    --key=/path/to/admin-key.pem \
-    --ca=/path/to/ca-cert.pem \
-    --server=production:50051 \
-    run echo "Authenticated request"
+rnx nodes
+```
 
-# Using environment variables
-export JOB_WORKER_CERT="/path/to/client-cert.pem"
-export JOB_WORKER_KEY="/path/to/client-key.pem"
-export JOB_WORKER_CA="/path/to/ca-cert.pem"
-export JOB_WORKER_SERVER="production:50051"
+### Examples
 
-cli run echo "Using environment config"
+```bash
+# List available nodes
+rnx nodes
+
+# Example output:
+# Available nodes from configuration:
+# 
+# * default
+#    Address: 192.168.1.100:50051
+#    Cert:    ***
+#    Key:     ***
+#    CA:      ***
+# 
+#   production
+#    Address: prod-server:50051
+#    Cert:    ***
+#    Key:     ***
+#    CA:      ***
+# 
+# Usage examples:
+#   rnx list                        # uses 'default' node
+#   rnx --node=production list      # uses 'production' node
+```
+
+## 📚 config-help - Configuration Examples
+
+Display examples of RNX configuration file format.
+
+### Syntax
+
+```bash
+rnx config-help
+```
+
+### Examples
+
+```bash
+# Show configuration help
+rnx config-help
+
+# Shows:
+# - Configuration file format with embedded certificates
+# - File location search order
+# - Usage examples
+# - Security notes
+```
+
+## 🔐 Authentication Examples
+
+### Configuration-Based Authentication
+
+```bash
+# Using default configuration (recommended)
+rnx run echo "test"  # Uses config/rnx-config.yml automatically
+
+# Using specific configuration file
+rnx --config=prod-config.yml run echo "test"
+
+# Using specific node from configuration
+rnx --node=production run deploy.sh
+rnx --node=viewer list  # Read-only access
+```
+
+### Legacy Direct Connection (Deprecated)
+
+```bash
+# Direct connection with separate certificate files (not recommended)
+rnx --server=production:50051 \
+    --cert=certs/admin-cert.pem \
+    --key=certs/admin-key.pem \
+    --ca=certs/ca-cert.pem \
+    run echo "Direct connection"
 ```
 
 ### Role-Based Access
 
 ```bash
-# Admin operations (requires admin certificate)
-cli run echo "Admin can run jobs"
-cli stop 12345
+# Admin operations (requires admin certificate in config)
+rnx run echo "Admin can run jobs"
+rnx stop 12345
 
-# Viewer operations (works with viewer certificate)
-cli list
-cli status 12345
-cli log 12345
+# Viewer operations (works with viewer certificate in config)
+rnx --node=viewer list
+rnx --node=viewer status 12345
+rnx --node=viewer log 12345
 
 # Viewer restrictions (will fail with permission denied)
-cli run echo "Viewers cannot run jobs"  # ERROR
-cli stop 12345                          # ERROR
+rnx --node=viewer run echo "Viewers cannot run jobs"  # ERROR
+rnx --node=viewer stop 12345                          # ERROR
 ```
 
 ## 🌐 Server Connection Examples
 
-### Different Server Configurations
+### Different Node Configurations
 
 ```bash
-# Local development server
-cli --server=localhost:50051 run echo "Local test"
+# Local development
+rnx --node=local run echo "Local test"
 
 # Remote production server
-cli --server=prod-worker.company.com:50051 run echo "Production job"
+rnx --node=production run echo "Production job"
 
-# Custom port
-cli --server=worker-server:9999 run echo "Custom port"
+# Staging environment
+rnx --node=staging run echo "Staging test"
 
-# IP address
-cli --server=192.168.1.100:50051 run echo "Direct IP"
+# Multiple environments in one config file
+rnx nodes  # Shows all available nodes
 ```
 
 ### Connection Troubleshooting
 
 ```bash
-# Test connectivity
-telnet your-server 50051
+# Test connectivity to configured server
+telnet $(rnx nodes | grep "Address:" | head -1 | awk '{print $2}' | cut -d: -f1) 50051
 
-# Test TLS handshake
-openssl s_client -connect your-server:50051
-
-# Verify certificate chain
-openssl verify -CAfile certs/ca-cert.pem certs/client-cert.pem
+# Verify configuration file
+rnx config-help
 
 # Test with verbose output
-cli --verbose run echo "Debug connection"
+rnx --verbose run echo "Debug connection"
 ```
 
 ## 📊 Output Formats and Processing
-
-### JSON Output (Future Enhancement)
-
-```bash
-# Request JSON output format
-cli --output=json status 12345
-
-# Example JSON response
-{
-  "id": "12345",
-  "command": "python3",
-  "args": ["script.py"],
-  "status": "COMPLETED",
-  "startTime": "2025-01-20T10:30:15Z",
-  "endTime": "2025-01-20T10:32:30Z",
-  "exitCode": 0,
-  "resources": {
-    "maxCPU": 100,
-    "maxMemory": 512,
-    "maxIOBPS": 0
-  }
-}
-```
 
 ### Shell Integration
 
 ```bash
 # Get job ID from run command
-JOB_ID=$(cli run echo "test" | grep "ID:" | cut -d' ' -f2)
+JOB_ID=$(rnx run echo "test" | grep "ID:" | awk '{print $2}')
 
 # Wait for job completion
-while [ "$(cli status $JOB_ID | grep Status | cut -d' ' -f2)" = "RUNNING" ]; do
+while [ "$(rnx status $JOB_ID | grep Status | awk '{print $2}')" = "RUNNING" ]; do
     sleep 1
 done
 
 # Check if job succeeded
-if [ "$(cli status $JOB_ID | grep Status | cut -d' ' -f2)" = "COMPLETED" ]; then
+if [ "$(rnx status $JOB_ID | grep Status | awk '{print $2}')" = "COMPLETED" ]; then
     echo "Job completed successfully"
 else
     echo "Job failed"
-    cli log $JOB_ID
+    rnx log $JOB_ID
 fi
 ```
 
@@ -455,68 +517,65 @@ fi
 # Start multiple jobs
 JOBS=()
 for script in script1.py script2.py script3.py; do
-    JOB_ID=$(cli run python3 $script | grep "ID:" | cut -d' ' -f2)
+    JOB_ID=$(rnx run python3 $script | grep "ID:" | awk '{print $2}')
     JOBS+=($JOB_ID)
 done
 
 # Monitor all jobs
 for job in "${JOBS[@]}"; do
-    echo "Job $job status: $(cli status $job | grep Status | cut -d' ' -f2)"
+    echo "Job $job status: $(rnx status $job | grep Status | awk '{print $2}')"
 done
 
 # Stop all running jobs
-cli list | grep RUNNING | cut -d' ' -f1 | xargs -I {} cli stop {}
+rnx list | grep RUNNING | awk '{print $1}' | xargs -I {} rnx stop {}
 ```
 
 ## 🔧 Configuration Files
 
 ### Client Configuration File
 
-Create `~/.jobworker/config.yaml`:
+The RNX configuration file uses embedded certificates for security:
 
 ```yaml
-# Default server configuration
-server: "production-worker:50051"
+# ~/.rnx/rnx-config.yml or config/rnx-config.yml
+version: "3.0"
 
-# Certificate paths
-certificates:
-  cert: "~/.jobworker/certs/client-cert.pem"
-  key: "~/.jobworker/certs/client-key.pem"
-  ca: "~/.jobworker/certs/ca-cert.pem"
+nodes:
+  default:
+    address: "192.168.1.100:50051"
+    cert: |
+      -----BEGIN CERTIFICATE-----
+      MIIDXTCCAkWgAwIBAgIJAKoK/heBjcOuMA0GCSqGSIb3DQEBCwUAMEUxCzAJBgNV
+      ... (full certificate content) ...
+      -----END CERTIFICATE-----
+    key: |
+      -----BEGIN PRIVATE KEY-----
+      MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC66iJCE6liQCu+
+      ... (full private key content) ...
+      -----END PRIVATE KEY-----
+    ca: |
+      -----BEGIN CERTIFICATE-----
+      MIIDQTCCAimgAwIBAgITBmyfz5m/jAo54vB4ikPmljZbyjANBgkqhkiG9w0BAQsF
+      ... (full CA certificate content) ...
+      -----END CERTIFICATE-----
 
-# Default resource limits
-defaults:
-  maxCPU: 100
-  maxMemory: 512
-  maxIOBPS: 0
-
-# Output preferences
-output:
-  format: "table"  # table, json, yaml
-  verbose: false
-  colors: true
+  production:
+    address: "prod-server:50051"
+    # ... production certificates
 ```
 
 ### Environment Variables
 
 ```bash
-# Server connection
-export JOB_WORKER_SERVER="your-server:50051"
+# Configuration file location
+export RNX_CONFIG="/path/to/rnx-config.yml"
 
-# Certificate paths
-export JOB_WORKER_CERT_DIR="/path/to/certs"
-export JOB_WORKER_CERT="/path/to/client-cert.pem"
-export JOB_WORKER_KEY="/path/to/client-key.pem"
-export JOB_WORKER_CA="/path/to/ca-cert.pem"
-
-# Default limits
-export JOB_WORKER_DEFAULT_CPU="100"
-export JOB_WORKER_DEFAULT_MEMORY="512"
-export JOB_WORKER_DEFAULT_IOBPS="0"
+# Default node selection
+export RNX_DEFAULT_NODE="production"
 
 # Output preferences
-export JOB_WORKER_OUTPUT_FORMAT="table"
-export JOB_WORKER_VERBOSE="false"
+export RNX_OUTPUT_FORMAT="table"
+export RNX_VERBOSE="false"
 ```
 
 ## 🚨 Error Codes and Messages
@@ -536,12 +595,16 @@ export JOB_WORKER_VERBOSE="false"
 ### Common Error Messages
 
 ```bash
+# Configuration errors
+"client configuration file not found: Please create rnx-config.yml"
+"node 'production' not found in configuration"
+
 # Connection errors
 "failed to connect to server: connection refused"
 "failed to connect to server: connection timeout"
 
 # Authentication errors
-"failed to load client cert/key: no such file"
+"failed to create TLS config: failed to parse CA certificate"
 "TLS handshake failed: certificate verification failed"
 
 # Authorization errors
@@ -561,17 +624,17 @@ export JOB_WORKER_VERBOSE="false"
 ### Debugging Commands
 
 ```bash
-# Test certificate validity
-openssl x509 -in certs/client-cert.pem -text -noout
+# Show configuration file locations
+rnx config-help
 
-# Check certificate expiration
-openssl x509 -in certs/client-cert.pem -enddate -noout
+# List available nodes
+rnx nodes
 
-# Test server connectivity
-nc -zv your-server 50051
+# Test with verbose output
+rnx --verbose run echo "debug test"
 
-# Check client role
-openssl x509 -in certs/client-cert.pem -subject -noout | grep OU
+# Check configuration file syntax
+cat ~/.rnx/rnx-config.yml | head -20
 ```
 
 ## 📚 Advanced Usage Patterns
@@ -585,26 +648,26 @@ openssl x509 -in certs/client-cert.pem -subject -noout | grep OU
 set -e
 
 # Configuration
-SERVER="production-worker:50051"
+NODE="production"
 DEPLOY_TAG="v1.2.3"
 
 # Build and deploy
 echo "Starting deployment of $DEPLOY_TAG..."
 
 # Stop old services
-OLD_JOBS=$(cli --server=$SERVER list | grep "web-server" | cut -d' ' -f1)
+OLD_JOBS=$(rnx --node=$NODE list | grep "web-server" | awk '{print $1}')
 for job in $OLD_JOBS; do
     echo "Stopping old service: $job"
-    cli --server=$SERVER stop $job
+    rnx --node=$NODE stop $job
 done
 
 # Deploy new version
 echo "Starting new web server..."
-JOB_ID=$(cli --server=$SERVER run \
+JOB_ID=$(rnx --node=$NODE run \
     --max-cpu=200 \
     --max-memory=1024 \
     docker run --rm -p 8080:8080 myapp:$DEPLOY_TAG \
-    | grep "ID:" | cut -d' ' -f2)
+    | grep "ID:" | awk '{print $2}')
 
 echo "Deployed as job $JOB_ID"
 
@@ -613,11 +676,11 @@ echo "Waiting for service to start..."
 sleep 10
 
 # Health check
-if curl -f http://production-worker:8080/health; then
+if curl -f http://production:8080/health; then
     echo "Deployment successful!"
 else
     echo "Health check failed, rolling back..."
-    cli --server=$SERVER stop $JOB_ID
+    rnx --node=$NODE stop $JOB_ID
     exit 1
 fi
 ```
@@ -635,9 +698,9 @@ while true; do
     TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
     
     # Get job counts by status
-    RUNNING=$(cli list | grep -c RUNNING || echo 0)
-    COMPLETED=$(cli list | grep -c COMPLETED || echo 0)
-    FAILED=$(cli list | grep -c FAILED || echo 0)
+    RUNNING=$(rnx list | grep -c RUNNING || echo 0)
+    COMPLETED=$(rnx list | grep -c COMPLETED || echo 0)
+    FAILED=$(rnx list | grep -c FAILED || echo 0)
     
     # Log status
     echo "$TIMESTAMP - Running: $RUNNING, Completed: $COMPLETED, Failed: $FAILED" | tee -a $LOG_FILE
@@ -645,7 +708,7 @@ while true; do
     # Alert on failures
     if [ $FAILED -gt 0 ]; then
         echo "WARNING: $FAILED failed jobs detected!"
-        cli list | grep FAILED
+        rnx list | grep FAILED
     fi
     
     sleep $INTERVAL
@@ -666,11 +729,11 @@ echo "Starting load test: $CONCURRENT_JOBS concurrent jobs for $TEST_DURATION se
 # Start jobs
 JOBS=()
 for i in $(seq 1 $CONCURRENT_JOBS); do
-    JOB_ID=$(cli run \
+    JOB_ID=$(rnx run \
         --max-cpu=50 \
         --max-memory=256 \
         bash -c "for i in {1..100}; do echo 'Job $i iteration \$i'; sleep 1; done" \
-        | grep "ID:" | cut -d' ' -f2)
+        | grep "ID:" | awk '{print $2}')
     JOBS+=($JOB_ID)
     echo "Started job $JOB_ID"
 done
@@ -681,7 +744,7 @@ sleep $TEST_DURATION
 # Stop all test jobs
 echo "Stopping test jobs..."
 for job in "${JOBS[@]}"; do
-    cli stop $job
+    rnx stop $job
     echo "Stopped job $job"
 done
 
@@ -694,16 +757,19 @@ echo "Load test completed"
 
 ```bash
 # CPU-bound tasks
-cli run --max-cpu=400 --max-memory=1024 make -j4
+rnx run --max-cpu=400 --max-memory=1024 make -j4
 
 # Memory-bound tasks  
-cli run --max-cpu=100 --max-memory=8192 java -Xmx7g BigDataProcessor
+rnx run --max-cpu=100 --max-memory=8192 java -Xmx7g BigDataProcessor
 
 # I/O-bound tasks
-cli run --max-cpu=50 --max-memory=512 --max-iobps=100000000 backup-script.sh
+rnx run --max-cpu=50 --max-memory=512 --max-iobps=100000000 backup-script.sh
 
 # Network-bound tasks (unlimited I/O)
-cli run --max-cpu=25 --max-memory=256 web-scraper.py
+rnx run --max-cpu=25 --max-memory=256 web-scraper.py
+
+# CPU core isolation
+rnx run --cpu-cores="0-3" --max-memory=2048 scientific-computation
 ```
 
 ### Batch Processing Patterns
@@ -711,14 +777,14 @@ cli run --max-cpu=25 --max-memory=256 web-scraper.py
 ```bash
 # Sequential processing
 for file in data*.csv; do
-    cli run --max-memory=2048 python3 process.py "$file"
+    rnx run --max-memory=2048 python3 process.py "$file"
 done
 
 # Parallel processing (limited concurrency)
-parallel -j 4 "cli run --max-memory=1024 python3 process.py {}" ::: data*.csv
+parallel -j 4 "rnx run --max-memory=1024 python3 process.py {}" ::: data*.csv
 
 # Pipeline processing
-cli run --max-cpu=200 producer.py | cli run --max-memory=1024 transformer.py | cli run consumer.py
+rnx run --max-cpu=200 producer.py | rnx run --max-memory=1024 transformer.py | rnx run consumer.py
 ```
 
 ## 📖 Integration Examples
@@ -727,7 +793,7 @@ cli run --max-cpu=200 producer.py | cli run --max-memory=1024 transformer.py | c
 
 ```yaml
 # .github/workflows/deploy.yml
-name: Deploy to Job Worker
+name: Deploy to Joblet
 on:
   push:
     branches: [ main ]
@@ -738,33 +804,40 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
-      - name: Setup Job Worker CLI
+      - name: Setup RNX CLI
         run: |
-          wget https://github.com/ehsaniara/job-worker/releases/latest/download/job-worker-cli-linux-amd64.tar.gz
-          tar -xzf job-worker-cli-linux-amd64.tar.gz
-          chmod +x job-worker-cli-linux-amd64
-          sudo mv job-worker-cli-linux-amd64 /usr/local/bin/cli
+          wget https://github.com/ehsaniara/joblet/releases/latest/download/rnx-linux-amd64.tar.gz
+          tar -xzf rnx-linux-amd64.tar.gz
+          chmod +x rnx-linux-amd64
+          sudo mv rnx-linux-amd64 /usr/local/bin/rnx
 
       - name: Deploy Application
         env:
-          JOB_WORKER_SERVER: ${{ secrets.WORKER_SERVER }}
-          JOB_WORKER_CERT: ${{ secrets.WORKER_CERT }}
-          JOB_WORKER_KEY: ${{ secrets.WORKER_KEY }}
+          RNX_CONFIG: ${{ secrets.RNX_CONFIG }}
         run: |
-          cli run --max-memory=2048 docker build -t myapp:$GITHUB_SHA .
-          cli run --max-memory=1024 docker run -d -p 8080:8080 myapp:$GITHUB_SHA
+          echo "$RNX_CONFIG" > rnx-config.yml
+          rnx --config=rnx-config.yml run --max-memory=2048 docker build -t myapp:$GITHUB_SHA .
+          rnx --config=rnx-config.yml run --max-memory=1024 docker run -d -p 8080:8080 myapp:$GITHUB_SHA
 ```
 
 ### Kubernetes Integration
 
 ```yaml
-# job-worker-client.yaml
+# rnx-client.yaml
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: job-worker-config
+  name: rnx-config
 data:
-  server: "worker.example.com:50051"
+  rnx-config.yml: |
+    version: "3.0"
+    nodes:
+      default:
+        address: "joblet.example.com:50051"
+        cert: |
+          -----BEGIN CERTIFICATE-----
+          ...
+        # ... rest of embedded certificates
 ---
 apiVersion: batch/v1
 kind: Job
@@ -774,28 +847,20 @@ spec:
   template:
     spec:
       containers:
-        - name: job-worker-cli
-          image: job-worker:latest
-          command: [ "cli" ]
+        - name: rnx-client
+          image: rnx:latest
+          command: [ "rnx" ]
           args: [ "run", "python3", "data-processor.py" ]
-          env:
-            - name: JOB_WORKER_SERVER
-              valueFrom:
-                configMapKeyRef:
-                  name: job-worker-config
-                  key: server
           volumeMounts:
-            - name: certs
-              mountPath: /certs
+            - name: config
+              mountPath: /config
       volumes:
-        - name: certs
-          secret:
-            secretName: job-worker-certs
+        - name: config
+          configMap:
+            name: rnx-config
       restartPolicy: Never
 ```
 
 ---
 
-This CLI reference provides comprehensive documentation for all available commands and usage patterns. For
-implementation details and architecture information, see the [System Architecture](System-Architecture)
-and [Development Setup](Development-Setup) guides.
+This CLI reference provides comprehensive documentation for all available RNX commands and usage patterns. For implementation details and architecture information, see the [System Architecture](System-Architecture) and [Development Setup](Development-Setup) guides.

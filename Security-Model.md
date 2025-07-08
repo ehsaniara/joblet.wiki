@@ -1,6 +1,6 @@
 # Security Model
 
-Job Worker implements a comprehensive security model with multiple layers of protection, from network communication to
+Joblet implements a comprehensive security model with multiple layers of protection, from network communication to
 process isolation. This document outlines the security architecture, threat model, and best practices.
 
 ## 🛡️ Security Overview
@@ -50,14 +50,14 @@ graph TB
 
 ### Public Key Infrastructure (PKI)
 
-Job Worker uses a hierarchical certificate authority (CA) model for authentication:
+Joblet uses a hierarchical certificate authority (CA) model for authentication:
 
 ```mermaid
 graph TB
     subgraph "Certificate Hierarchy"
-        CA[Root CA Certificate<br/>Worker-CA<br/>Self-signed, 3 years]
+        CA[Root CA Certificate<br/>Joblet-CA<br/>Self-signed, 3 years]
         
-        SERVER[Server Certificate<br/>CN=worker-server<br/>Signed by CA, 1 year]
+        SERVER[Server Certificate<br/>CN=joblet-server<br/>Signed by CA, 1 year]
         ADMIN[Admin Client Certificate<br/>OU=admin<br/>Signed by CA, 1 year]
         VIEWER[Viewer Client Certificate<br/>OU=viewer<br/>Signed by CA, 1 year]
     end
@@ -67,7 +67,7 @@ graph TB
     CA --> VIEWER
     
     subgraph "Certificate Properties"
-        SAN[Subject Alternative Names<br/>DNS: worker, localhost<br/>IP: 192.168.1.161, 127.0.0.1]
+        SAN[Subject Alternative Names<br/>DNS: joblet, localhost<br/>IP: Server IP, 127.0.0.1]
         USAGE[Key Usage<br/>Digital Signature<br/>Key Encipherment]
         EXT[Extended Key Usage<br/>Server Auth / Client Auth]
     end
@@ -77,23 +77,23 @@ graph TB
     SERVER --> EXT
 ```
 
-### Certificate Generation Process
+### Embedded Certificate Architecture
 
-The certificate generation is automated and passwordless:
+The certificate generation is automated and embedded directly in configuration files:
 
 ```bash
 #!/bin/bash
-# Automated certificate generation (simplified)
+# Automated embedded certificate generation (simplified)
 
 # 1. Generate CA private key and certificate
 openssl genrsa -out ca-key.pem 4096
 openssl req -new -x509 -days 1095 -key ca-key.pem -out ca-cert.pem \
-    -subj "/C=US/ST=CA/L=Los Angeles/O=Worker/OU=CA/CN=Worker-CA"
+    -subj "/C=US/ST=CA/L=Los Angeles/O=Joblet/OU=CA/CN=Joblet-CA"
 
 # 2. Generate server certificate with SAN
 openssl genrsa -out server-key.pem 2048
 openssl req -new -key server-key.pem -out server.csr \
-    -subj "/C=US/ST=CA/L=Los Angeles/O=Worker/OU=Server/CN=worker-server"
+    -subj "/C=US/ST=CA/L=Los Angeles/O=Joblet/OU=Server/CN=joblet-server"
 
 # Server extensions with Subject Alternative Names
 cat > server-ext.cnf << EOF
@@ -104,28 +104,45 @@ extendedKeyUsage = serverAuth
 subjectAltName = @alt_names
 
 [alt_names]
-DNS.1 = worker
+DNS.1 = joblet
 DNS.2 = localhost
-IP.1 = 192.168.1.161
+IP.1 = $JOBLET_SERVER_ADDRESS
 IP.2 = 127.0.0.1
 EOF
 
 openssl x509 -req -days 365 -in server.csr -CA ca-cert.pem -CAkey ca-key.pem \
     -CAcreateserial -out server-cert.pem -extensions v3_req -extfile server-ext.cnf
 
-# 3. Generate admin client certificate
-openssl genrsa -out admin-client-key.pem 2048
-openssl req -new -key admin-client-key.pem -out admin-client.csr \
-    -subj "/C=US/ST=CA/L=Los Angeles/O=Worker/OU=admin/CN=admin-client"
-openssl x509 -req -days 365 -in admin-client.csr -CA ca-cert.pem -CAkey ca-key.pem \
-    -CAcreateserial -out admin-client-cert.pem
+# 3. Embed certificates in configuration files
+cat > /opt/joblet/config/joblet-config.yml << EOF
+version: "3.0"
+server:
+  address: "$JOBLET_SERVER_ADDRESS"
+  port: 50051
 
-# 4. Generate viewer client certificate
-openssl genrsa -out viewer-client-key.pem 2048
-openssl req -new -key viewer-client-key.pem -out viewer-client.csr \
-    -subj "/C=US/ST=CA/L=Los Angeles/O=Worker/OU=viewer/CN=viewer-client"
-openssl x509 -req -days 365 -in viewer-client.csr -CA ca-cert.pem -CAkey ca-key.pem \
-    -CAcreateserial -out viewer-client-cert.pem
+# Embedded certificates
+security:
+  serverCert: |
+$(cat server-cert.pem | sed 's/^/    /')
+  serverKey: |
+$(cat server-key.pem | sed 's/^/    /')
+  caCert: |
+$(cat ca-cert.pem | sed 's/^/    /')
+EOF
+
+# 4. Create client configuration with embedded certificates
+cat > /opt/joblet/config/rnx-config.yml << EOF
+version: "3.0"
+nodes:
+  default:
+    address: "$JOBLET_SERVER_ADDRESS:50051"
+    cert: |
+$(cat admin-client-cert.pem | sed 's/^/      /')
+    key: |
+$(cat admin-client-key.pem | sed 's/^/      /')
+    ca: |
+$(cat ca-cert.pem | sed 's/^/      /')
+EOF
 ```
 
 ### TLS Configuration
@@ -146,7 +163,7 @@ tlsConfig := &tls.Config{
 Certificates: []tls.Certificate{clientCert},
 RootCAs:      certPool,
 MinVersion:   tls.VersionTLS13,
-ServerName:   "worker", // SNI validation
+ServerName:   "joblet", // SNI validation
 }
 ```
 
@@ -385,8 +402,8 @@ Resources are strictly controlled using Linux cgroups v2:
 ```mermaid
 graph TB
     subgraph "Cgroup Hierarchy"
-        SERVICE[/sys/fs/cgroup/worker.slice/worker.service<br/>Systemd delegation]
-        MAIN[worker-main/<br/>Main process subgroup]
+        SERVICE[/sys/fs/cgroup/joblet.slice/joblet.service<br/>Systemd delegation]
+        MAIN[joblet-main/<br/>Main process subgroup]
         JOB1[job-1/<br/>Isolated job cgroup]
         JOB2[job-2/<br/>Isolated job cgroup]
     end
@@ -400,12 +417,14 @@ graph TB
         MEM[memory.max<br/>Hard memory limits<br/>OOM killer protection]
         IO[io.max<br/>I/O bandwidth limits<br/>Prevents disk storms]
         PIDS[pids.max<br/>Process count limits<br/>Fork bomb protection]
+        CPUSET[cpuset.cpus<br/>CPU core binding<br/>Performance isolation]
     end
     
     JOB1 --> CPU
     JOB1 --> MEM
     JOB1 --> IO
     JOB1 --> PIDS
+    JOB1 --> CPUSET
 ```
 
 ### Resource Limit Security
@@ -436,6 +455,22 @@ softLimit := int64(float64(memoryLimitBytes) * 0.9)
 memoryHighPath := filepath.Join(cgroupPath, "memory.high")
 return os.WriteFile(memoryHighPath, []byte(fmt.Sprintf("%d", softLimit)), 0644)
 }
+
+// CPU core binding (performance isolation)
+func SetCPUCores(cgroupPath string, cores string) error {
+if cores == "" {
+return nil // No core restriction
+}
+
+cpusetPath := filepath.Join(cgroupPath, "cpuset.cpus")
+if err := os.WriteFile(cpusetPath, []byte(cores), 0644); err != nil {
+return fmt.Errorf("failed to set CPU cores: %w", err)
+}
+
+// Set memory nodes (required for cpuset)
+memsPath := filepath.Join(cgroupPath, "cpuset.mems")
+return os.WriteFile(memsPath, []byte("0"), 0644)
+}
 ```
 
 ### Security Boundaries
@@ -446,6 +481,7 @@ return os.WriteFile(memoryHighPath, []byte(fmt.Sprintf("%d", softLimit)), 0644)
 | **Memory**    | Hard limit via memory.max  | OOM killer protection   | Memory exhaustion attacks |
 | **I/O**       | Bandwidth limit via io.max | Disk I/O throttling     | Disk thrashing attacks    |
 | **Processes** | Count limit via pids.max   | Fork limit              | Fork bomb attacks         |
+| **CPU Cores** | Core binding via cpuset    | Performance isolation   | CPU cache attacks         |
 
 ## 🔧 Input Validation and Sanitization
 
@@ -567,7 +603,7 @@ return nil
 
 ```bash
 # Attack attempt (will fail)
-./cli run rm -rf /  # Viewer cannot run jobs
+rnx run rm -rf /  # Viewer cannot run jobs
 ```
 
 **Defense**:
@@ -586,19 +622,22 @@ return status.Errorf(codes.PermissionDenied,
 
 ```bash
 # Attack attempt
-./cli run --max-cpu=1000 --max-memory=100000 stress-test
+rnx run --max-cpu=1000 --max-memory=100000 stress-test
 ```
 
 **Defense**:
 
 ```go
 // Resource validation prevents excessive allocation
-func validateResourceLimits(maxCPU, maxMemory, maxIOBPS int32) error {
+func validateResourceLimits(maxCPU, maxMemory, maxIOBPS int32, cpuCores string) error {
 if maxCPU > 10000 {  // 100 cores max
 return ValidationError{Field: "maxCPU", Value: maxCPU, Message: "CPU limit too high"}
 }
 if maxMemory > 1024*1024 {  // 1TB max
 return ValidationError{Field: "maxMemory", Value: maxMemory, Message: "memory limit too high"}
+}
+if cpuCores != "" && !isValidCoreSpec(cpuCores) {
+return ValidationError{Field: "cpuCores", Value: cpuCores, Message: "invalid CPU core specification"}
 }
 // ... additional validations
 }
@@ -634,16 +673,16 @@ syscall.CLONE_NEWCGROUP // Cgroup isolation
 
 ```bash
 # Certificate generation (production)
-./scripts/certs_gen.sh
+sudo JOBLET_SERVER_ADDRESS="your-server-ip" ./scripts/certs_gen_embedded.sh
 
-# Certificate deployment
-scp certs/admin-client-*.pem user@client-machine:~/.jobworker/certs/
+# Certificate deployment (embedded in config)
+scp server:/opt/joblet/config/rnx-config.yml ~/.rnx/
 
 # Certificate validation
-openssl verify -CAfile ca-cert.pem admin-client-cert.pem
+rnx nodes  # Shows certificate status
 
 # Certificate monitoring
-openssl x509 -in admin-client-cert.pem -enddate -noout
+openssl x509 -in <(rnx config-help | grep -A 20 "BEGIN CERTIFICATE" | head -21) -enddate -noout
 ```
 
 #### Certificate Rotation Strategy
@@ -655,8 +694,8 @@ openssl x509 -in admin-client-cert.pem -enddate -noout
 CERT_LIFETIME_DAYS=365
 WARNING_DAYS=30
 
-# Check certificate expiration
-EXPIRY_DATE=$(openssl x509 -in server-cert.pem -enddate -noout | cut -d= -f2)
+# Check certificate expiration from embedded config
+EXPIRY_DATE=$(openssl x509 -in /opt/joblet/config/joblet-config.yml -enddate -noout | cut -d= -f2)
 EXPIRY_EPOCH=$(date -d "$EXPIRY_DATE" +%s)
 CURRENT_EPOCH=$(date +%s)
 DAYS_TO_EXPIRY=$(( (EXPIRY_EPOCH - CURRENT_EPOCH) / 86400 ))
@@ -664,14 +703,11 @@ DAYS_TO_EXPIRY=$(( (EXPIRY_EPOCH - CURRENT_EPOCH) / 86400 ))
 if [ $DAYS_TO_EXPIRY -lt $WARNING_DAYS ]; then
     echo "WARNING: Certificate expires in $DAYS_TO_EXPIRY days"
     
-    # Generate new certificates
-    ./certs_gen.sh
+    # Generate new certificates with embedded config
+    sudo JOBLET_SERVER_ADDRESS="$JOBLET_SERVER_ADDRESS" ./scripts/certs_gen_embedded.sh
     
-    # Deploy to servers
-    for server in $WORKER_SERVERS; do
-        scp certs/server-* $server:/opt/worker/certs/
-        ssh $server "systemctl reload worker"
-    done
+    # Restart service to reload embedded certificates
+    sudo systemctl restart joblet
     
     # Notify administrators
     echo "Certificates rotated successfully" | mail -s "Certificate Rotation" admin@company.com
@@ -681,19 +717,22 @@ fi
 ### File Permissions and Storage
 
 ```bash
-# Secure certificate storage
-chmod 700 /opt/worker/certs/                    # Directory access
-chmod 600 /opt/worker/certs/*-key.pem          # Private keys
-chmod 644 /opt/worker/certs/*-cert.pem         # Certificates
-chown root:root /opt/worker/certs/*             # Root ownership
+# Secure certificate storage (embedded in config files)
+chmod 600 /opt/joblet/config/joblet-config.yml      # Server config with embedded certs
+chmod 600 /opt/joblet/config/rnx-config.yml         # Client config with embedded certs
+chown root:root /opt/joblet/config/*                # Root ownership
+
+# Client configuration security
+chmod 600 ~/.rnx/rnx-config.yml                     # User-specific client config
+chown $USER:$USER ~/.rnx/rnx-config.yml
 
 # Service file security
-chmod 644 /etc/systemd/system/worker.service   # Service definition
-chown root:root /etc/systemd/system/worker.service
+chmod 644 /etc/systemd/system/joblet.service        # Service definition
+chown root:root /etc/systemd/system/joblet.service
 
 # Binary security
-chmod 755 /opt/worker/worker                   # Executable permissions
-chown root:root /opt/worker/worker             # Root ownership
+chmod 755 /opt/joblet/joblet                        # Executable permissions
+chown root:root /opt/joblet/joblet                  # Root ownership
 ```
 
 ### Network Security Configuration
@@ -749,7 +788,8 @@ s.logger.Info("job execution request",
 "clientRole", role,
 "clientCert", clientCert.Subject.CommonName,
 "command", req.Command,
-"resourceLimits", fmt.Sprintf("CPU:%d,MEM:%d,IO:%d", req.MaxCPU, req.MaxMemory, req.MaxIOBPS),
+"resourceLimits", fmt.Sprintf("CPU:%d,MEM:%d,IO:%d,CORES:%s",
+req.MaxCPU, req.MaxMemory, req.MaxIOBPS, req.CpuCores),
 "sourceIP", getClientIP(ctx),
 "timestamp", time.Now().UTC(),
 )
@@ -768,7 +808,7 @@ s.logger.Info("job execution request",
 echo "=== Resource Usage Security Check ==="
 
 # Check for resource exhaustion attempts
-HIGH_CPU_JOBS=$(sudo find /sys/fs/cgroup/worker.slice/worker.service -name "job-*" -type d -exec sh -c '
+HIGH_CPU_JOBS=$(sudo find /sys/fs/cgroup/joblet.slice/joblet.service -name "job-*" -type d -exec sh -c '
     if [ -f "$1/cpu.stat" ]; then
         usage=$(grep usage_usec "$1/cpu.stat" | awk "{print \$2}")
         if [ "$usage" -gt 10000000000 ]; then  # 10 seconds of CPU time
@@ -778,7 +818,7 @@ HIGH_CPU_JOBS=$(sudo find /sys/fs/cgroup/worker.slice/worker.service -name "job-
 ' _ {} \;)
 
 # Check for memory pressure
-HIGH_MEM_JOBS=$(sudo find /sys/fs/cgroup/worker.slice/worker.service -name "job-*" -type d -exec sh -c '
+HIGH_MEM_JOBS=$(sudo find /sys/fs/cgroup/joblet.slice/joblet.service -name "job-*" -type d -exec sh -c '
     if [ -f "$1/memory.current" ]; then
         usage=$(cat "$1/memory.current")
         limit=$(cat "$1/memory.max" 2>/dev/null || echo "0")
@@ -789,14 +829,14 @@ HIGH_MEM_JOBS=$(sudo find /sys/fs/cgroup/worker.slice/worker.service -name "job-
 ' _ {} \;)
 
 # Check for failed authentication attempts
-FAILED_AUTH=$(sudo journalctl -u worker --since="1 hour ago" | grep -c "authentication failed")
+FAILED_AUTH=$(sudo journalctl -u joblet --since="1 hour ago" | grep -c "authentication failed")
 
 if [ "$FAILED_AUTH" -gt 10 ]; then
     echo "WARNING: $FAILED_AUTH failed authentication attempts in the last hour"
 fi
 
 # Check for suspicious job patterns
-RAPID_JOBS=$(sudo journalctl -u worker --since="1 minute ago" | grep -c "job execution request")
+RAPID_JOBS=$(sudo journalctl -u joblet --since="1 minute ago" | grep -c "job execution request")
 if [ "$RAPID_JOBS" -gt 100 ]; then
     echo "WARNING: $RAPID_JOBS job requests in the last minute (potential DoS)"
 fi
@@ -812,12 +852,11 @@ fi
 #!/bin/bash
 # Security validation script
 
-echo "=== Job Worker Security Validation ==="
+echo "=== Joblet Security Validation ==="
 
 # 1. Certificate validation
 echo "Testing certificate security..."
-openssl verify -CAfile certs/ca-cert.pem certs/server-cert.pem
-openssl x509 -in certs/server-cert.pem -text -noout | grep "Subject Alternative Name"
+rnx nodes | grep -q "Cert: \*\*\*" && echo "✅ Embedded certificates detected"
 
 # 2. TLS configuration testing
 echo "Testing TLS configuration..."
@@ -827,30 +866,30 @@ sslscan localhost:50051
 # 3. Authentication testing
 echo "Testing authentication..."
 # Valid certificate should work
-timeout 5 ./cli run echo "auth test" && echo "✅ Valid auth works"
+timeout 5 rnx run echo "auth test" && echo "✅ Valid auth works"
 
 # Invalid certificate should fail
-timeout 5 ./cli --cert=/dev/null run echo "auth test" 2>&1 | grep -q "authentication failed" && echo "✅ Invalid auth rejected"
+timeout 5 rnx --config=/dev/null run echo "auth test" 2>&1 | grep -q "authentication failed" && echo "✅ Invalid auth rejected"
 
 # 4. Authorization testing
 echo "Testing authorization..."
 # Admin should be able to run jobs
-timeout 5 ./cli --cert=certs/admin-client-cert.pem run echo "admin test" && echo "✅ Admin can run jobs"
+timeout 5 rnx --node=default run echo "admin test" && echo "✅ Admin can run jobs"
 
 # Viewer should not be able to run jobs
-timeout 5 ./cli --cert=certs/viewer-client-cert.pem run echo "viewer test" 2>&1 | grep -q "permission denied" && echo "✅ Viewer cannot run jobs"
+timeout 5 rnx --node=viewer run echo "viewer test" 2>&1 | grep -q "permission denied" && echo "✅ Viewer cannot run jobs"
 
 # 5. Resource limit testing
 echo "Testing resource limits..."
-./cli run --max-memory=1 bash -c "python3 -c 'x=[0]*1000000; print(len(x))'" 2>&1 | grep -q "killed" && echo "✅ Memory limits enforced"
+rnx run --max-memory=1 bash -c "python3 -c 'x=[0]*1000000; print(len(x))'" 2>&1 | grep -q "killed" && echo "✅ Memory limits enforced"
 
 # 6. Process isolation testing
 echo "Testing process isolation..."
-JOB_ID=$(./cli run bash -c "sleep 30" | grep "ID:" | cut -d' ' -f2)
+JOB_ID=$(rnx run bash -c "sleep 30" | grep "ID:" | awk '{print $2}')
 sleep 2
 HOST_PROCS=$(ps aux | wc -l)
-JOB_PROCS=$(./cli run ps aux | wc -l)
-./cli stop $JOB_ID
+JOB_PROCS=$(rnx run ps aux | wc -l)
+rnx stop $JOB_ID
 if [ $JOB_PROCS -lt $((HOST_PROCS / 2)) ]; then
     echo "✅ Process isolation working"
 else
@@ -880,23 +919,19 @@ git secrets --scan
 
 # Check for SUID/SGID binaries
 echo "Checking for dangerous permissions..."
-find /opt/worker -perm /6000 -type f -exec ls -la {} \;
+find /opt/joblet -perm /6000 -type f -exec ls -la {} \;
 
 # Check systemd service security
 echo "Checking systemd service security..."
-systemd-analyze security worker.service
+systemd-analyze security joblet.service
 
 # Check certificate expiration
 echo "Checking certificate expiration..."
-for cert in /opt/worker/certs/*-cert.pem; do
-    echo "Certificate: $cert"
-    openssl x509 -in "$cert" -enddate -noout
-done
+rnx nodes
 
 # Check for weak cryptographic settings
 echo "Checking cryptographic strength..."
-openssl x509 -in /opt/worker/certs/server-cert.pem -text -noout | grep "Public-Key"
-openssl x509 -in /opt/worker/certs/server-cert.pem -text -noout | grep "Signature Algorithm"
+openssl x509 -text -noout <<< "$(rnx config-help | sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p')" | grep "Public-Key"
 ```
 
 ## 🛡️ Incident Response
@@ -920,25 +955,25 @@ SUSPICIOUS_COMMANDS=(
 # Check recent job commands for suspicious patterns
 echo "=== Checking for suspicious job commands ==="
 for pattern in "${SUSPICIOUS_COMMANDS[@]}"; do
-    if sudo journalctl -u worker --since="1 hour ago" | grep -E "$pattern"; then
+    if sudo journalctl -u joblet --since="1 hour ago" | grep -E "$pattern"; then
         echo "⚠️  ALERT: Suspicious command pattern detected: $pattern"
     fi
 done
 
 # Check for rapid job creation (potential DoS)
-JOB_COUNT=$(sudo journalctl -u worker --since="1 minute ago" | grep -c "job execution request")
+JOB_COUNT=$(sudo journalctl -u joblet --since="1 minute ago" | grep -c "job execution request")
 if [ $JOB_COUNT -gt 50 ]; then
     echo "⚠️  ALERT: Rapid job creation detected: $JOB_COUNT jobs in 1 minute"
 fi
 
 # Check for authentication failures
-AUTH_FAILURES=$(sudo journalctl -u worker --since="1 hour ago" | grep -c "authentication failed")
+AUTH_FAILURES=$(sudo journalctl -u joblet --since="1 hour ago" | grep -c "authentication failed")
 if [ $AUTH_FAILURES -gt 5 ]; then
     echo "⚠️  ALERT: Multiple authentication failures: $AUTH_FAILURES in 1 hour"
 fi
 
 # Check for resource limit violations
-RESOURCE_VIOLATIONS=$(sudo journalctl -u worker --since="1 hour ago" | grep -c "resource limit exceeded")
+RESOURCE_VIOLATIONS=$(sudo journalctl -u joblet --since="1 hour ago" | grep -c "resource limit exceeded")
 if [ $RESOURCE_VIOLATIONS -gt 0 ]; then
     echo "⚠️  ALERT: Resource limit violations detected: $RESOURCE_VIOLATIONS"
 fi
@@ -956,29 +991,29 @@ echo "=== SECURITY INCIDENT RESPONSE ==="
 
 # 1. Immediate containment
 echo "Step 1: Immediate containment"
-sudo systemctl stop worker                    # Stop accepting new jobs
+sudo systemctl stop joblet                    # Stop accepting new jobs
 sudo kill -STOP $(pgrep -f "job-")           # Pause all running jobs
 
 # 2. Evidence collection
 echo "Step 2: Evidence collection"
-sudo journalctl -u worker --since="24 hours ago" > incident-logs-$(date +%Y%m%d-%H%M%S).log
-sudo cp -r /opt/worker/certs/ certs-backup-$(date +%Y%m%d-%H%M%S)/
+sudo journalctl -u joblet --since="24 hours ago" > incident-logs-$(date +%Y%m%d-%H%M%S).log
+sudo cp -r /opt/joblet/config/ config-backup-$(date +%Y%m%d-%H%M%S)/
 ps aux > processes-$(date +%Y%m%d-%H%M%S).log
 
 # 3. Threat assessment
 echo "Step 3: Threat assessment"
-echo "Active jobs:" $(sudo find /sys/fs/cgroup/worker.slice/worker.service -name "job-*" -type d | wc -l)
+echo "Active jobs:" $(sudo find /sys/fs/cgroup/joblet.slice/joblet.service -name "job-*" -type d | wc -l)
 echo "Network connections:" $(sudo ss -tulnp | grep 50051)
 
 # 4. Certificate revocation
 echo "Step 4: Certificate revocation (if needed)"
-# sudo mv /opt/worker/certs/ca-cert.pem /opt/worker/certs/ca-cert.pem.revoked
-# sudo ./certs_gen.sh  # Generate new certificates
+# Regenerate all certificates with new embedded configs
+# sudo JOBLET_SERVER_ADDRESS="$JOBLET_SERVER_ADDRESS" ./scripts/certs_gen_embedded.sh
 
 # 5. System hardening
 echo "Step 5: System hardening"
-sudo chmod 700 /opt/worker/certs/
-sudo chown -R root:root /opt/worker/
+sudo chmod 600 /opt/joblet/config/*
+sudo chown -R root:root /opt/joblet/
 
 echo "Incident response complete. Review logs and restart service when safe."
 ```
@@ -1016,7 +1051,7 @@ echo "Incident response complete. Review logs and restart service when safe."
 #!/bin/bash
 # Security compliance checklist
 
-echo "=== Job Worker Security Compliance Check ==="
+echo "=== Joblet Security Compliance Check ==="
 
 checks_passed=0
 checks_total=0
@@ -1040,21 +1075,20 @@ check_compliance() {
 
 # Certificate security checks
 check_compliance "TLS 1.3 minimum version" "openssl s_client -connect localhost:50051 -tls1_3 2>/dev/null" "TLS 1.3"
-check_compliance "Certificate validation" "openssl verify -CAfile certs/ca-cert.pem certs/server-cert.pem" "OK"
-check_compliance "Strong key length" "openssl x509 -in certs/server-cert.pem -text -noout" "Public-Key: (2048 bit)"
+check_compliance "Embedded certificates" "rnx nodes" "Cert: \*\*\*"
+check_compliance "Strong key length" "openssl x509 -text -noout <<< \"\$(rnx config-help | sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p')\"" "Public-Key: (2048 bit)"
 
 # Access control checks
-check_compliance "Certificate file permissions" "ls -la /opt/worker/certs/*-key.pem" "^-rw-------"
-check_compliance "Service running as root" "ps aux | grep worker" "^root"
-check_compliance "Systemd hardening" "systemctl show worker --property=NoNewPrivileges" "NoNewPrivileges=no"
+check_compliance "Config file permissions" "ls -la /opt/joblet/config/joblet-config.yml" "^-rw-------"
+check_compliance "Service running as root" "ps aux | grep joblet" "^root"
+check_compliance "Systemd hardening" "systemctl show joblet --property=NoNewPrivileges" "NoNewPrivileges=no"
 
 # Process isolation checks
 check_compliance "Namespace support" "ls /proc/self/ns/" "cgroup"
 check_compliance "Cgroups v2 available" "mount | grep cgroup2" "cgroup2"
-check_compliance "Resource delegation" "systemctl show worker --property=Delegate" "Delegate=yes"
+check_compliance "Resource delegation" "systemctl show joblet --property=Delegate" "Delegate=yes"
 
 # Network security checks
-check_compliance "Firewall configured" "sudo ufw status" "Status: active"
 check_compliance "Service listening" "sudo ss -tlnp | grep 50051" ":50051"
 
 echo ""
@@ -1072,5 +1106,6 @@ fi
 ---
 
 This security model provides comprehensive protection through multiple layers of defense, from network encryption to
-process isolation. The combination of mutual TLS authentication, role-based access control, and strong process isolation
-creates a robust security posture suitable for enterprise environments while maintaining operational simplicity.
+process isolation. The combination of mutual TLS authentication, role-based access control, embedded certificate
+management, and strong process isolation creates a robust security posture suitable for enterprise environments while
+maintaining operational simplicity.

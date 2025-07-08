@@ -1,23 +1,24 @@
 # Basic Usage Guide
 
-This guide covers the fundamental operations for using Job Worker to execute and manage remote jobs with resource limits and real-time monitoring.
+This guide covers the fundamental operations for using Joblet to execute and manage remote jobs with resource limits and
+real-time monitoring.
 
 ## 🚀 Getting Started
 
 ### Prerequisites
 
-Before using Job Worker, ensure you have:
+Before using Joblet, ensure you have:
 
-1. **Server Setup**: Job Worker server running on a Linux host
-2. **CLI Client**: Job Worker CLI installed on your local machine
-3. **Certificates**: Client certificates configured for authentication
+1. **Server Setup**: Joblet server running on a Linux host
+2. **RNX Client**: RNX CLI installed on your local machine
+3. **Certificates**: Client certificates configured for authentication (embedded in config)
 4. **Network Access**: Connectivity to the server on port 50051
 
 ### Basic Connection Test
 
 ```bash
 # Test connection to server
-./cli --server your-server:50051 run echo "Hello, World!"
+rnx run echo "Hello, World!"
 ```
 
 ## 🎯 Core Operations
@@ -28,29 +29,32 @@ Before using Job Worker, ensure you have:
 
 ```bash
 # Basic command
-./cli run echo "Hello from Job Worker"
+rnx run echo "Hello from Joblet"
 
 # Command with arguments
-./cli run ls -la /tmp
+rnx run ls -la /tmp
 
 # Multi-word commands (use quotes)
-./cli run bash -c "echo 'Current date:'; date"
+rnx run bash -c "echo 'Current date:'; date"
 ```
 
 #### Commands with Resource Limits
 
 ```bash
 # CPU limit (50% of one core)
-./cli run --max-cpu=50 python3 cpu_intensive_script.py
+rnx run --max-cpu=50 python3 cpu_intensive_script.py
 
 # Memory limit (512 MB)
-./cli run --max-memory=512 java -jar large-app.jar
+rnx run --max-memory=512 java -jar large-app.jar
 
 # I/O bandwidth limit (1 MB/s)
-./cli run --max-iobps=1000000 dd if=/dev/zero of=/tmp/test bs=1M count=100
+rnx run --max-iobps=1000000 dd if=/dev/zero of=/tmp/test bs=1M count=100
+
+# CPU core binding (cores 0-3)
+rnx run --cpu-cores="0-3" stress --cpu 4
 
 # Combined limits
-./cli run --max-cpu=25 --max-memory=256 --max-iobps=500000 my-app
+rnx run --max-cpu=25 --max-memory=256 --max-iobps=500000 --cpu-cores="1,3" my-app
 ```
 
 #### Network-Enabled Jobs
@@ -59,16 +63,16 @@ All jobs share the host network interface and can communicate freely:
 
 ```bash
 # Start a web server (accessible on host port 8080)
-./cli run python3 -m http.server 8080
+rnx run python3 -m http.server 8080
 
 # Download files from the internet
-./cli run wget https://example.com/file.zip
+rnx run wget https://example.com/file.zip
 
 # Connect to databases
-./cli run mysql -h database-server.com -u user -p database_name
+rnx run mysql -h database-server.com -u user -p database_name
 
 # API calls
-./cli run curl -X POST https://api.example.com/endpoint -d '{"key":"value"}'
+rnx run curl -X POST https://api.example.com/endpoint -d '{"key":"value"}'
 ```
 
 ### 2. Monitoring Jobs
@@ -77,19 +81,21 @@ All jobs share the host network interface and can communicate freely:
 
 ```bash
 # View all jobs
-./cli list
+rnx list
 
 # Example output:
-# 1 RUNNING StartTime: 2025-01-20T10:30:15Z Command: python3 script.py
-# 2 COMPLETED StartTime: 2025-01-20T10:25:00Z Command: echo Hello
-# 3 FAILED StartTime: 2025-01-20T10:20:45Z Command: invalid-command
+# ID  STATUS     START TIME           COMMAND
+# --  ---------  -------------------  ---------------------------
+# 1   RUNNING    2025-01-20 10:30:15  python3 script.py
+# 2   COMPLETED  2025-01-20 10:25:00  echo Hello
+# 3   FAILED     2025-01-20 10:20:45  invalid-command
 ```
 
 #### Get Job Details
 
 ```bash
 # Get detailed job information
-./cli status <job-id>
+rnx status <job-id>
 
 # Example output:
 # Id: 1
@@ -107,7 +113,7 @@ All jobs share the host network interface and can communicate freely:
 
 ```bash
 # Follow job output in real-time
-./cli log <job-id>
+rnx log <job-id>
 
 # The log command will:
 # 1. Show existing output immediately
@@ -122,7 +128,7 @@ All jobs share the host network interface and can communicate freely:
 
 ```bash
 # Gracefully stop a job
-./cli stop <job-id>
+rnx stop <job-id>
 
 # Example output:
 # Job stopped successfully:
@@ -132,58 +138,77 @@ All jobs share the host network interface and can communicate freely:
 
 ## 🔧 Advanced Usage Patterns
 
+### CPU Core Management
+
+```bash
+# Bind to specific CPU cores (range)
+rnx run --cpu-cores="0-3" python3 training.py          # Use cores 0,1,2,3
+
+# Bind to specific cores (list)
+rnx run --cpu-cores="1,3,5,7" simulation_app           # Use cores 1,3,5,7
+
+# Single core allocation
+rnx run --cpu-cores="2" lightweight_task               # Use only core 2
+
+# Combine core limiting with other resource limits
+rnx run --cpu-cores="0-1" --max-cpu=150 --max-memory=512 heavy_computation
+
+# Reserve cores for system (use all except core 0)
+rnx run --cpu-cores="1-7" user_workload                # Leave core 0 for system
+```
+
 ### Long-Running Services
 
 ```bash
 # Start a long-running web service
-./cli run --max-cpu=100 --max-memory=1024 nginx -g "daemon off;"
+rnx run --max-cpu=100 --max-memory=1024 nginx -g "daemon off;"
 
 # Start a database server
-./cli run --max-memory=2048 --max-iobps=10000000 postgres
+rnx run --max-memory=2048 --max-iobps=10000000 postgres
 
 # Run a monitoring agent
-./cli run --max-cpu=25 --max-memory=256 ./monitoring-agent --interval=30s
+rnx run --max-cpu=25 --max-memory=256 ./monitoring-agent --interval=30s
 ```
 
 ### Batch Processing
 
 ```bash
 # Data processing pipeline
-./cli run --max-cpu=200 --max-memory=4096 python3 process_large_dataset.py
+rnx run --max-cpu=200 --max-memory=4096 python3 process_large_dataset.py
 
 # Video encoding
-./cli run --max-cpu=400 --max-memory=2048 ffmpeg -i input.mp4 -c:v libx264 output.mp4
+rnx run --max-cpu=400 --max-memory=2048 ffmpeg -i input.mp4 -c:v libx264 output.mp4
 
 # Database backup
-./cli run --max-memory=1024 --max-iobps=50000000 mysqldump --all-databases > backup.sql
+rnx run --max-memory=1024 --max-iobps=50000000 mysqldump --all-databases > backup.sql
 ```
 
 ### Development Environments
 
 ```bash
 # Start development server
-./cli run --max-memory=512 npm start
+rnx run --max-memory=512 npm start
 
 # Run test suite
-./cli run --max-cpu=200 --max-memory=1024 npm test
+rnx run --max-cpu=200 --max-memory=1024 npm test
 
 # Build application
-./cli run --max-cpu=400 --max-memory=2048 make build
+rnx run --max-cpu=400 --max-memory=2048 make build
 
 # Start development database
-./cli run --max-memory=512 redis-server --port 6379
+rnx run --max-memory=512 redis-server --port 6379
 ```
 
 ### Microservice Testing
 
 ```bash
 # Start multiple services for integration testing
-./cli run --max-memory=256 ./auth-service --port=8001
-./cli run --max-memory=256 ./user-service --port=8002
-./cli run --max-memory=256 ./payment-service --port=8003
+rnx run --max-memory=256 ./auth-service --port=8001
+rnx run --max-memory=256 ./user-service --port=8002
+rnx run --max-memory=256 ./payment-service --port=8003
 
 # Run integration tests
-./cli run --max-memory=512 pytest integration_tests/ --services-ready
+rnx run --max-memory=512 pytest integration_tests/ --services-ready
 ```
 
 ## 📊 Understanding Resource Limits
@@ -199,9 +224,26 @@ All jobs share the host network interface and can communicate freely:
 ```
 
 **CPU Limit Behavior**:
+
 - Jobs are throttled when they exceed the CPU limit
 - Limits are enforced using Linux cgroups v2
 - Multiple jobs can run simultaneously with different limits
+
+### CPU Core Binding
+
+```bash
+# Core specification formats
+--cpu-cores="0"       # Single core (core 0)
+--cpu-cores="0-3"     # Core range (cores 0,1,2,3)
+--cpu-cores="1,3,5"   # Specific cores (cores 1,3,5)
+--cpu-cores="0-1,4-5" # Multiple ranges (cores 0,1,4,5)
+```
+
+**CPU Core Behavior**:
+
+- Jobs are bound to specified CPU cores using cpuset cgroup controller
+- Provides CPU isolation and NUMA locality
+- Useful for performance-critical applications
 
 ### Memory Limits
 
@@ -214,6 +256,7 @@ All jobs share the host network interface and can communicate freely:
 ```
 
 **Memory Limit Behavior**:
+
 - Jobs are killed if they exceed memory limits (OOM killer)
 - Includes all memory used by the job process tree
 - Both RSS and cache memory are counted
@@ -229,6 +272,7 @@ All jobs share the host network interface and can communicate freely:
 ```
 
 **I/O Limit Behavior**:
+
 - Throttles both read and write operations
 - Applies to all storage devices
 - Network I/O is not limited (host networking)
@@ -241,7 +285,7 @@ Since all jobs use host networking, they can:
 
 ```bash
 # Bind to any available port
-./cli run python3 -c "
+rnx run python3 -c "
 import socket
 s = socket.socket()
 s.bind(('0.0.0.0', 8080))
@@ -251,14 +295,14 @@ while True: pass
 "
 
 # Access external services
-./cli run curl https://api.github.com/users/octocat
+rnx run curl https://api.github.com/users/octocat
 
 # Connect to other services on the host
-./cli run redis-cli -h localhost -p 6379 ping
+rnx run redis-cli -h localhost -p 6379 ping
 
 # Use any network protocol
-./cli run nc -l 9999  # netcat listener
-./cli run ssh user@remote-host "uptime"
+rnx run nc -l 9999  # netcat listener
+rnx run ssh user@remote-host "uptime"
 ```
 
 ### Service Discovery
@@ -267,26 +311,26 @@ Jobs can discover and communicate with each other:
 
 ```bash
 # Start a service registry
-./cli run etcd --listen-client-urls=http://0.0.0.0:2379
+rnx run etcd --listen-client-urls=http://0.0.0.0:2379
 
 # Register services
-./cli run ./register-service --name=auth --port=8001
+rnx run ./register-service --name=auth --port=8001
 
 # Discover services
-./cli run ./discover-service --name=auth
+rnx run ./discover-service --name=auth
 ```
 
 ## 📝 Job Status Reference
 
 ### Job States
 
-| Status | Description | Transitions |
-|--------|-------------|-------------|
-| **INITIALIZING** | Job is being set up | → RUNNING, FAILED |
-| **RUNNING** | Job is actively executing | → COMPLETED, FAILED, STOPPED |
-| **COMPLETED** | Job finished successfully (exit code 0) | → (final state) |
-| **FAILED** | Job finished with error (exit code != 0) | → (final state) |
-| **STOPPED** | Job was manually terminated | → (final state) |
+| Status           | Description                              | Transitions                  |
+|------------------|------------------------------------------|------------------------------|
+| **INITIALIZING** | Job is being set up                      | → RUNNING, FAILED            |
+| **RUNNING**      | Job is actively executing                | → COMPLETED, FAILED, STOPPED |
+| **COMPLETED**    | Job finished successfully (exit code 0)  | → (final state)              |
+| **FAILED**       | Job finished with error (exit code != 0) | → (final state)              |
+| **STOPPED**      | Job was manually terminated              | → (final state)              |
 
 ### Exit Codes
 
@@ -309,12 +353,12 @@ Jobs can discover and communicate with each other:
 
 ```bash
 # Monitor job execution
-./cli list | grep RUNNING
+rnx list | grep RUNNING
 
 # Follow logs from multiple jobs
-for job in $(./cli list | grep RUNNING | cut -d' ' -f1); do
+for job in $(rnx list | grep RUNNING | awk '{print $1}'); do
     echo "=== Job $job ==="
-    ./cli log $job &
+    rnx log $job &
 done
 wait
 ```
@@ -323,22 +367,22 @@ wait
 
 ```bash
 # Check resource usage patterns
-./cli status <job-id>
+rnx status <job-id>
 
 # Monitor system resources while job runs
 # (run on the server)
-sudo systemctl status worker
-sudo journalctl -u worker -f
+sudo systemctl status joblet
+sudo journalctl -u joblet -f
 ```
 
 ### Troubleshooting Failed Jobs
 
 ```bash
 # Get job details for failed job
-./cli status <failed-job-id>
+rnx status <failed-job-id>
 
 # Check job logs for error messages
-./cli log <failed-job-id>
+rnx log <failed-job-id>
 
 # Common failure reasons:
 # - Command not found (exit code 127)
@@ -353,28 +397,29 @@ sudo journalctl -u worker -f
 ### Client Configuration
 
 ```bash
-# Default server configuration
-export JOB_WORKER_SERVER="your-server:50051"
-export JOB_WORKER_CERT_DIR="./certs"
+# Use auto-discovered configuration
+rnx run echo "test"  # Uses config/rnx-config.yml
 
-# Use custom server
-./cli --server=production-server:50051 run echo "test"
+# Use specific configuration file
+rnx --config=production-config.yml run echo "test"
 
-# Use different certificate path
-./cli --cert=/path/to/client-cert.pem --key=/path/to/client-key.pem run echo "test"
+# Use specific node from config
+rnx --node=production run deploy.sh
 ```
 
 ### Default Resource Limits
 
 When no limits are specified, jobs use these defaults:
+
 - **CPU**: 100% (one full core)
 - **Memory**: 512 MB
 - **I/O**: Unlimited
+- **CPU Cores**: All available cores
 
 ```bash
 # These commands are equivalent:
-./cli run python3 script.py
-./cli run --max-cpu=100 --max-memory=512 --max-iobps=0 python3 script.py
+rnx run python3 script.py
+rnx run --max-cpu=100 --max-memory=512 --max-iobps=0 python3 script.py
 ```
 
 ## 🎯 Best Practices
@@ -383,29 +428,29 @@ When no limits are specified, jobs use these defaults:
 
 ```bash
 # Start with conservative limits and adjust
-./cli run --max-cpu=50 --max-memory=256 ./my-app
+rnx run --max-cpu=50 --max-memory=256 ./my-app
 
 # Monitor resource usage
-./cli status <job-id>
+rnx status <job-id>
 
 # Increase limits if needed
-./cli run --max-cpu=100 --max-memory=512 ./my-app
+rnx run --max-cpu=100 --max-memory=512 ./my-app
 ```
 
 ### Job Naming and Organization
 
 ```bash
 # Use descriptive commands for easier identification
-./cli run python3 user-data-processor.py --batch=2025-01-20
-./cli run ./backup-database.sh --target=production
-./cli run nginx -c /etc/nginx/nginx-dev.conf
+rnx run python3 user-data-processor.py --batch=2025-01-20
+rnx run ./backup-database.sh --target=production
+rnx run nginx -c /etc/nginx/nginx-dev.conf
 ```
 
 ### Error Handling
 
 ```bash
 # Add error handling to your commands
-./cli run bash -c "
+rnx run bash -c "
 set -e  # Exit on any error
 echo 'Starting data processing...'
 python3 process.py || exit 1
@@ -418,10 +463,10 @@ echo 'Processing completed successfully'
 ```bash
 # Avoid sensitive data in command lines (visible in job list)
 # Instead of:
-./cli run mysql -u root -pSECRET_PASSWORD db_name
+rnx run mysql -u root -pSECRET_PASSWORD db_name
 
 # Use environment files or configuration files:
-./cli run mysql --defaults-file=/secure/my.cnf db_name
+rnx run mysql --defaults-file=/secure/my.cnf db_name
 ```
 
 ## 📚 Next Steps
@@ -433,4 +478,5 @@ echo 'Processing completed successfully'
 
 ---
 
-This basic usage guide should get you started with Job Worker. For more advanced features and configuration options, explore the detailed documentation sections linked above.
+This basic usage guide should get you started with Joblet. For more advanced features and configuration options, explore
+the detailed documentation sections linked above.

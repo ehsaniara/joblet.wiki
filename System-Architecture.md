@@ -1,6 +1,6 @@
 # System Architecture
 
-Job Worker is designed as a high-performance, secure distributed job execution system with a unique single-binary
+Joblet is designed as a high-performance, secure distributed job execution system with a unique single-binary
 architecture that provides both server functionality and job isolation capabilities.
 
 ## 🏗️ High-Level Architecture
@@ -8,7 +8,7 @@ architecture that provides both server functionality and job isolation capabilit
 ```mermaid
 graph TB
     subgraph "Client Layer"
-        CLI[CLI Client]
+        RNX[RNX CLI Client]
         API[API Clients]
     end
     
@@ -20,12 +20,12 @@ graph TB
     
     subgraph "Core Layer"
         STORE[State Store<br/>In-Memory]
-        WORKER[Worker Engine]
+        JOBLET[Joblet Engine]
         MAPPER[Domain Mappers]
     end
     
     subgraph "Platform Layer"
-        LINUX[Linux Worker]
+        LINUX[Linux Joblet]
         PROCESS[Process Manager]
         RESOURCE[Resource Manager]
         ISOLATION[Job Isolation]
@@ -37,14 +37,14 @@ graph TB
         PLATFORM[Platform Abstraction]
     end
     
-    CLI --> GRPC
+    RNX --> GRPC
     API --> GRPC
     GRPC --> AUTH
     AUTH --> SVC
     SVC --> STORE
-    SVC --> WORKER
+    SVC --> JOBLET
     SVC --> MAPPER
-    WORKER --> LINUX
+    JOBLET --> LINUX
     LINUX --> PROCESS
     LINUX --> RESOURCE
     LINUX --> ISOLATION
@@ -62,17 +62,17 @@ The system uses a sophisticated **single-binary approach** where the same execut
 ```mermaid
 graph LR
     subgraph "Single Binary"
-        BINARY[worker binary]
+        BINARY[joblet binary]
     end
     
     subgraph "Server Mode"
-        SERVER[gRPC Server<br/>WORKER_MODE=server]
+        SERVER[gRPC Server<br/>JOBLET_MODE=server]
         MGMT[Job Management]
         AUTH[Authentication]
     end
     
     subgraph "Init Mode"
-        INIT[Job Initializer<br/>WORKER_MODE=init]
+        INIT[Job Initializer<br/>JOBLET_MODE=init]
         SETUP[Namespace Setup]
         EXEC[Command Execution]
     end
@@ -86,7 +86,7 @@ graph LR
 
 ```go
 func main() {
-mode := os.Getenv("WORKER_MODE")
+mode := os.Getenv("JOBLET_MODE")
 
 switch mode {
 case "server":
@@ -109,7 +109,7 @@ err = fmt.Errorf("unknown mode: %s", mode)
 type JobServiceServer struct {
 auth      auth2.GrpcAuthorization
 jobStore  state.Store
-jobWorker interfaces.Worker
+joblet    interfaces.Joblet
 logger    *logger.Logger
 }
 ```
@@ -193,8 +193,8 @@ PlatformCapabilities
 ```mermaid
 graph TB
     subgraph "Certificate Hierarchy"
-        CA[Root CA<br/>Worker-CA]
-        SERVER[Server Certificate<br/>CN=worker-server]
+        CA[Root CA<br/>Joblet-CA]
+        SERVER[Server Certificate<br/>CN=joblet-server]
         ADMIN[Admin Client<br/>OU=admin]
         VIEWER[Viewer Client<br/>OU=viewer]
     end
@@ -258,8 +258,8 @@ graph TB
 ```mermaid
 graph LR
     subgraph "Cgroup Hierarchy"
-        SERVICE[worker.service<br/>systemd slice]
-        MAIN[worker-main<br/>main process]
+        SERVICE[joblet.service<br/>systemd slice]
+        MAIN[joblet-main<br/>main process]
         JOB1[job-1<br/>isolated job]
         JOB2[job-2<br/>isolated job]
         JOBN[job-N<br/>isolated job]
@@ -275,12 +275,14 @@ graph LR
         MEM[Memory Controller<br/>memory.max]
         IO[IO Controller<br/>io.max]
         PIDS[PIDs Controller<br/>pids.max]
+        CPUSET[CPUSet Controller<br/>cpuset.cpus]
     end
     
     JOB1 --> CPU
     JOB1 --> MEM
     JOB1 --> IO
     JOB1 --> PIDS
+    JOB1 --> CPUSET
 ```
 
 ## 🔄 Job Lifecycle
@@ -289,30 +291,30 @@ graph LR
 
 ```mermaid
 sequenceDiagram
-    participant C as CLI Client
+    participant C as RNX Client
     participant S as gRPC Server
-    participant W as Worker
+    participant J as Joblet
     participant P as Process Manager
     participant I as Job Init
-    participant J as User Job
+    participant U as User Job
     
     C->>S: RunJob Request
     S->>S: Authenticate & Authorize
-    S->>W: StartJob
-    W->>W: Create Job Domain
-    W->>W: Setup Cgroup
-    W->>P: Launch Process
+    S->>J: StartJob
+    J->>J: Create Job Domain
+    J->>J: Setup Cgroup
+    J->>P: Launch Process
     P->>I: Fork with Namespaces
     I->>I: Setup Isolation
     I->>I: Assign to Cgroup
-    I->>J: Exec User Command
-    J->>W: Stream Output
-    W->>S: Job Updates
+    I->>U: Exec User Command
+    U->>J: Stream Output
+    J->>S: Job Updates
     S->>C: Response + Logs
-    J->>I: Exit
-    I->>W: Cleanup Signal
-    W->>W: Update Status
-    W->>W: Cleanup Resources
+    U->>I: Exit
+    I->>J: Cleanup Signal
+    J->>J: Update Status
+    J->>J: Cleanup Resources
 ```
 
 ### Job State Machine
@@ -351,7 +353,7 @@ graph TB
         MAPPER[Response Mapping]
     end
     
-    subgraph "Worker Layer"
+    subgraph "Joblet Layer"
         CREATE[Job Creation]
         EXEC[Job Execution]
         MONITOR[Job Monitoring]
@@ -397,7 +399,7 @@ graph LR
     
     subgraph "Transport Layer"
         STREAM[gRPC Stream]
-        CLIENT[CLI Client]
+        CLIENT[RNX Client]
     end
     
     STDOUT --> WRITER
@@ -422,7 +424,7 @@ graph TB
     end
     
     subgraph "Job Management"
-        WORKER[Worker Engine<br/>single instance]
+        JOBLET[Joblet Engine<br/>single instance]
         MONITOR[Job Monitor<br/>goroutine per job]
         STREAM[Log Streamer<br/>goroutine per stream]
     end
@@ -435,9 +437,9 @@ graph TB
     
     GRPC --> AUTH
     AUTH --> SVC
-    SVC --> WORKER
-    WORKER --> MONITOR
-    WORKER --> STREAM
+    SVC --> JOBLET
+    JOBLET --> MONITOR
+    JOBLET --> STREAM
     MONITOR --> CGROUP
     MONITOR --> NS
     MONITOR --> PROC
@@ -454,7 +456,7 @@ graph TB
     end
     
     subgraph "Service Boundary"
-        WORKER[Worker Service]
+        JOBLET[Joblet Service]
         CGROUPS[Service Cgroups]
         CERTS[Certificates]
     end
@@ -472,8 +474,8 @@ graph TB
     end
     
     KERNEL --> SYSTEMD
-    SYSTEMD --> WORKER
-    WORKER --> CGROUPS
+    SYSTEMD --> JOBLET
+    JOBLET --> CGROUPS
     CGROUPS --> CG1
     CGROUPS --> CG2
     NS1 --> PROC1
@@ -487,34 +489,39 @@ graph TB
 ```mermaid
 graph TB
     subgraph "Server Configuration"
-        SMODE[WORKER_MODE=server]
+        SMODE[JOBLET_MODE=server]
         SLOG[LOG_LEVEL]
-        SCPU[WORKER_DEFAULT_CPU]
-        SMEM[WORKER_DEFAULT_MEMORY]
+        SCPU[JOBLET_DEFAULT_CPU]
+        SMEM[JOBLET_DEFAULT_MEMORY]
+        SADDR[JOBLET_SERVER_ADDRESS]
     end
     
     subgraph "Job Configuration"
-        JMODE[WORKER_MODE=init]
+        JMODE[JOBLET_MODE=init]
         JID[JOB_ID]
         JCMD[JOB_COMMAND]
         JARGS[JOB_ARG_*]
         JCGROUP[JOB_CGROUP_PATH]
     end
     
-    subgraph "System Configuration"
-        GRPC[MAX_RECV_MSG_SIZE]
-        TLS[Certificate Paths]
-        ADDR[Server Address]
+    subgraph "Client Configuration"
+        CONFIG[rnx-config.yml]
+        NODES[Multiple Nodes]
+        CERTS[Embedded Certificates]
     end
     
     SMODE --> SLOG
     SLOG --> SCPU
     SCPU --> SMEM
+    SMEM --> SADDR
     
     JMODE --> JID
     JID --> JCMD
     JCMD --> JARGS
     JARGS --> JCGROUP
+    
+    CONFIG --> NODES
+    NODES --> CERTS
 ```
 
 ## 🧪 Testing Architecture
@@ -531,7 +538,7 @@ graph TB
     
     subgraph "Integration Tests"
         GRPC[gRPC Service Tests]
-        WORKER[Worker Engine Tests]
+        JOBLET[Joblet Engine Tests]
         AUTH[Authentication Tests]
     end
     
@@ -562,26 +569,26 @@ graph TB
         LB[Load Balancer<br/>TLS Termination]
     end
     
-    subgraph "Worker Cluster"
-        W1[Worker Node 1<br/>:50051]
-        W2[Worker Node 2<br/>:50051]
-        W3[Worker Node 3<br/>:50051]
-        WN[Worker Node N<br/>:50051]
+    subgraph "Joblet Cluster"
+        J1[Joblet Node 1<br/>:50051]
+        J2[Joblet Node 2<br/>:50051]
+        J3[Joblet Node 3<br/>:50051]
+        JN[Joblet Node N<br/>:50051]
     end
     
     subgraph "Client Layer"
-        CLI1[CLI Client 1]
-        CLI2[CLI Client 2]
+        RNX1[RNX Client 1]
+        RNX2[RNX Client 2]
         API[API Clients]
     end
     
-    CLI1 --> LB
-    CLI2 --> LB
+    RNX1 --> LB
+    RNX2 --> LB
     API --> LB
-    LB --> W1
-    LB --> W2
-    LB --> W3
-    LB --> WN
+    LB --> J1
+    LB --> J2
+    LB --> J3
+    LB --> JN
 ```
 
 ### Resource Distribution Strategy
@@ -600,7 +607,7 @@ graph TB
 ```mermaid
 graph TB
     subgraph "Application Layer"
-        WORKER[Worker Service]
+        JOBLET[Joblet Service]
         JOBS[Job Processes]
         LOGS[Application Logs]
     end
@@ -617,7 +624,7 @@ graph TB
         HTOP[htop/top]
     end
     
-    WORKER --> JOURNAL
+    JOBLET --> JOURNAL
     JOBS --> JOURNAL
     LOGS --> JOURNAL
     JOURNAL --> JOURNALCTL
@@ -644,8 +651,8 @@ graph LR
     end
     
     subgraph "Output Artifacts"
-        WORKER[worker binary]
-        CLI[cli binary]
+        JOBLET[joblet binary]
+        RNX[rnx binary]
         CERTS[certificates]
         SERVICE[systemd service]
     end
@@ -653,8 +660,8 @@ graph LR
     GO --> MAKE
     PROTO --> PROTOC
     SCRIPTS --> MAKE
-    MAKE --> WORKER
-    MAKE --> CLI
+    MAKE --> JOBLET
+    MAKE --> RNX
     MAKE --> CERTS
     MAKE --> SERVICE
 ```
@@ -667,21 +674,21 @@ graph LR
 graph TB
     subgraph "Single Linux Host"
         SYSTEMD[systemd]
-        WORKER[Worker Service]
+        JOBLET[Joblet Service]
         CERTS[TLS Certificates]
         CGROUPS[Cgroups v2]
     end
     
     subgraph "Remote Clients"
-        CLI[CLI Clients]
+        RNX[RNX Clients]
         API[API Clients]
     end
     
-    CLI --> |TLS:50051| WORKER
-    API --> |TLS:50051| WORKER
-    SYSTEMD --> WORKER
-    WORKER --> CERTS
-    WORKER --> CGROUPS
+    RNX --> |TLS:50051| JOBLET
+    API --> |TLS:50051| JOBLET
+    SYSTEMD --> JOBLET
+    JOBLET --> CERTS
+    JOBLET --> CGROUPS
 ```
 
 ### Multi-Node Deployment
@@ -693,10 +700,10 @@ graph TB
         DNS[DNS/Service Discovery]
     end
     
-    subgraph "Worker Nodes"
-        W1[Worker 1<br/>dedicated hardware]
-        W2[Worker 2<br/>dedicated hardware]
-        W3[Worker 3<br/>dedicated hardware]
+    subgraph "Joblet Nodes"
+        J1[Joblet 1<br/>dedicated hardware]
+        J2[Joblet 2<br/>dedicated hardware]
+        J3[Joblet 3<br/>dedicated hardware]
     end
     
     subgraph "Management"
@@ -706,18 +713,18 @@ graph TB
     end
     
     DNS --> LB
-    LB --> W1
-    LB --> W2
-    LB --> W3
-    DEPLOY --> W1
-    DEPLOY --> W2
-    DEPLOY --> W3
-    W1 --> MONITOR
-    W2 --> MONITOR
-    W3 --> MONITOR
-    W1 --> LOGS
-    W2 --> LOGS
-    W3 --> LOGS
+    LB --> J1
+    LB --> J2
+    LB --> J3
+    DEPLOY --> J1
+    DEPLOY --> J2
+    DEPLOY --> J3
+    J1 --> MONITOR
+    J2 --> MONITOR
+    J3 --> MONITOR
+    J1 --> LOGS
+    J2 --> LOGS
+    J3 --> LOGS
 ```
 
 ## 📊 Performance Characteristics
@@ -794,7 +801,7 @@ graph TB
 ```mermaid
 graph TB
     subgraph "Core System"
-        ENGINE[Worker Engine]
+        ENGINE[Joblet Engine]
         STORE[State Store]
         AUTH[Auth System]
     end
@@ -824,8 +831,111 @@ graph TB
     AUTH_PLUGIN --> LDAP
 ```
 
+## 🔄 Configuration Management Architecture
+
+### Embedded Certificate Strategy
+
+```mermaid
+graph TB
+    subgraph "Certificate Generation"
+        SCRIPT[certs_gen_embedded.sh]
+        CA[Generate CA]
+        SERVER[Generate Server Cert]
+        CLIENT[Generate Client Certs]
+    end
+    
+    subgraph "Configuration Files"
+        SCONFIG[joblet-config.yml<br/>Server + Embedded Certs]
+        CCONFIG[rnx-config.yml<br/>Client + Embedded Certs]
+    end
+    
+    subgraph "Deployment"
+        SYSTEMD[systemd Service]
+        RNXCLI[RNX CLI]
+    end
+    
+    SCRIPT --> CA
+    CA --> SERVER
+    CA --> CLIENT
+    SERVER --> SCONFIG
+    CLIENT --> CCONFIG
+    SCONFIG --> SYSTEMD
+    CCONFIG --> RNXCLI
+```
+
+### Multi-Environment Support
+
+```mermaid
+graph LR
+    subgraph "RNX Configuration"
+        CONFIG[rnx-config.yml]
+    end
+    
+    subgraph "Multiple Nodes"
+        DEV[Development Node<br/>dev.company.com]
+        STAGE[Staging Node<br/>stage.company.com]
+        PROD[Production Node<br/>prod.company.com]
+        LOCAL[Local Node<br/>localhost]
+    end
+    
+    CONFIG --> DEV
+    CONFIG --> STAGE
+    CONFIG --> PROD
+    CONFIG --> LOCAL
+```
+
+## 📦 Component Interaction Flow
+
+### Startup Sequence
+
+```mermaid
+sequenceDiagram
+    participant S as systemd
+    participant J as joblet binary
+    participant C as Configuration
+    participant G as gRPC Server
+    participant M as Cgroup Manager
+    
+    S->>J: Start service
+    J->>C: Load configuration
+    C->>J: Return config + embedded certs
+    J->>M: Initialize cgroups
+    M->>J: Cgroup delegation ready
+    J->>G: Start gRPC server
+    G->>J: Server listening
+    J->>S: Service ready
+```
+
+### Job Execution Flow
+
+```mermaid
+sequenceDiagram
+    participant R as RNX Client
+    participant G as gRPC Server
+    participant J as Joblet Engine
+    participant P as Process Manager
+    participant I as Job Init
+    participant U as User Process
+    
+    R->>G: RunJob Request
+    G->>G: Authenticate client
+    G->>J: Create job
+    J->>P: Launch with isolation
+    P->>I: Fork with namespaces
+    I->>I: Setup cgroups/isolation
+    I->>U: exec user command
+    U->>J: Stream output
+    J->>G: Job status updates
+    G->>R: Stream logs
+    U->>I: Process exits
+    I->>J: Cleanup resources
+    J->>G: Final status
+    G->>R: Job completed
+```
+
 ---
 
 This architecture provides a solid foundation for secure, scalable job execution with strong isolation guarantees and
 excellent observability. The single-binary approach with dual execution modes is particularly innovative, providing both
-simplicity and powerful isolation capabilities.
+simplicity and powerful isolation capabilities through embedded certificate management and comprehensive resource
+control.

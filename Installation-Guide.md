@@ -1,12 +1,13 @@
 # Installation Guide
 
-This guide covers different ways to install and set up Job Worker for various environments.
+This guide covers different ways to install and set up Joblet for various environments.
 
 ## 📋 Prerequisites
 
 ### System Requirements
 
 #### Linux (Production/Server)
+
 - **OS**: Linux with kernel 4.6+ (for cgroup namespaces)
 - **Architecture**: x86_64
 - **RAM**: 2GB+ recommended
@@ -14,10 +15,11 @@ This guide covers different ways to install and set up Job Worker for various en
 - **Network**: Port 50051 open for gRPC communication
 - **Permissions**: Root access for namespace and cgroup operations
 
-#### macOS/Windows (CLI Client Only)
+#### macOS/Windows (RNX Client Only)
+
 - **macOS**: 10.14+ (Intel/Apple Silicon)
 - **Windows**: Windows 10+
-- **RAM**: 512MB+ for CLI client
+- **RAM**: 512MB+ for RNX client
 
 ### Software Dependencies
 
@@ -38,28 +40,28 @@ systemctl --version
 
 ```bash
 # Clone the repository
-git clone https://github.com/ehsaniara/worker.git
-cd worker
+git clone https://github.com/ehsaniara/joblet.git
+cd joblet
 
 # Complete local setup (builds, certs, service)
-make deploy
+make setup-dev
 
-# Setup CLI certificates
-make setup-cli
+# Build all components
+make all
 ```
 
 ### Option 2: Remote Server Setup
 
 ```bash
 # Clone locally
-git clone https://github.com/ehsaniara/worker.git
-cd worker
+git clone https://github.com/ehsaniara/joblet.git
+cd joblet
 
 # Deploy to remote server (passwordless sudo required)
 make setup-remote-passwordless REMOTE_HOST=your-server.com
 
 # Download client certificates
-make certs-download-admin-simple
+make config-download
 ```
 
 ## 🔧 Manual Installation
@@ -71,104 +73,49 @@ make certs-download-admin-simple
 make all
 
 # Or build individually
-make worker  # Linux server binary
-make cli     # CLI client (cross-platform)
+make joblet  # Linux server binary
+make rnx     # RNX client (cross-platform)
 ```
 
-### Step 2: Install Server (Linux Only)
+### Step 2: Install Joblet Server (Linux Only)
 
 ```bash
 # Create installation directory
-sudo mkdir -p /opt/worker
+sudo mkdir -p /opt/joblet
 
 # Copy binary
-sudo cp bin/worker /opt/worker/
-sudo chmod +x /opt/worker/worker
+sudo cp bin/joblet /opt/joblet/
+sudo chmod +x /opt/joblet/joblet
 
 # Install systemd service
-sudo cp worker.service /etc/systemd/system/
+sudo cp scripts/joblet.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable worker
+sudo systemctl enable joblet
 ```
 
 ### Step 3: Generate Certificates
 
 ```bash
-# Generate all certificates
-make certs-local
+# Generate certificates with embedded config
+export JOBLET_SERVER_ADDRESS="your-server-ip"
+sudo ./scripts/certs_gen_embedded.sh
 
-# Or manually
-chmod +x etc/certs_gen.sh
-sudo ./etc/certs_gen.sh
+# This creates:
+# - /opt/joblet/config/joblet-config.yml (server config with embedded certs)
+# - /opt/joblet/config/rnx-config.yml (client config with embedded certs)
 ```
 
 ### Step 4: Start Service
 
 ```bash
 # Start the service
-sudo systemctl start worker
+sudo systemctl start joblet
 
 # Check status
-sudo systemctl status worker
+sudo systemctl status joblet
 
 # View logs
-sudo journalctl -u worker -f
-```
-
-## 🐳 Container Installation
-
-### Docker Deployment
-
-```dockerfile
-# Dockerfile
-FROM golang:1.21-alpine AS builder
-WORKDIR /app
-COPY . .
-RUN go build -o worker ./cmd/worker
-
-FROM alpine:latest
-RUN apk --no-cache add ca-certificates
-WORKDIR /opt/worker
-COPY --from=builder /app/worker .
-COPY --from=builder /app/etc/certs_gen.sh ./certs_gen.sh
-RUN chmod +x worker certs_gen.sh
-EXPOSE 50051
-CMD ["./worker"]
-```
-
-```bash
-# Build and run
-docker build -t worker .
-docker run -d \
-  --name worker \
-  --privileged \
-  --pid=host \
-  -p 50051:50051 \
-  -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-  -e WORKER_MODE=server \
-  worker
-```
-
-### Docker Compose
-
-```yaml
-# docker-compose.yml
-version: '3.8'
-services:
-  worker:
-    build: .
-    container_name: worker
-    privileged: true
-    pid: host
-    ports:
-      - "50051:50051"
-    volumes:
-      - /sys/fs/cgroup:/sys/fs/cgroup:rw
-      - ./certs:/opt/worker/certs
-    environment:
-      - WORKER_MODE=server
-      - LOG_LEVEL=INFO
-    restart: unless-stopped
+sudo journalctl -u joblet -f
 ```
 
 ## 🔧 Platform-Specific Setup
@@ -238,8 +185,8 @@ sudo semanage port -a -t http_port_t -p tcp 50051
 ### Prerequisites
 
 ```bash
-# Install Go 1.21+
-go version  # Should show 1.21+
+# Install Go 1.24+
+go version  # Should show 1.24+
 
 # Install development tools
 go install github.com/maxbrunsfeld/counterfeiter/v6@latest
@@ -249,8 +196,8 @@ go install github.com/maxbrunsfeld/counterfeiter/v6@latest
 
 ```bash
 # Clone repository
-git clone https://github.com/ehsaniara/worker.git
-cd worker
+git clone https://github.com/ehsaniara/joblet.git
+cd joblet
 
 # Setup development environment
 make setup-dev
@@ -259,37 +206,40 @@ make setup-dev
 make test
 
 # Start development server
-./bin/worker
+./bin/joblet
 ```
 
-## 📱 CLI Client Setup
+## 📱 RNX Client Setup
 
 ### Download Pre-built Binary
 
 ```bash
 # Linux
-wget https://github.com/ehsaniara/worker/releases/latest/download/worker-cli-linux-amd64.tar.gz
-tar -xzf worker-cli-linux-amd64.tar.gz
-sudo mv worker-cli-linux-amd64 /usr/local/bin/worker-cli
+wget https://github.com/ehsaniara/joblet/releases/latest/download/rnx-linux-amd64.tar.gz
+tar -xzf rnx-linux-amd64.tar.gz
+sudo mv rnx-linux-amd64 /usr/local/bin/rnx
 
 # macOS (Intel)
-wget https://github.com/ehsaniara/worker/releases/latest/download/worker-cli-darwin-amd64.tar.gz
-tar -xzf worker-cli-darwin-amd64.tar.gz
-sudo mv worker-cli-darwin-amd64 /usr/local/bin/worker-cli
+wget https://github.com/ehsaniara/joblet/releases/latest/download/rnx-darwin-amd64.tar.gz
+tar -xzf rnx-darwin-amd64.tar.gz
+sudo mv rnx-darwin-amd64 /usr/local/bin/rnx
 
 # macOS (Apple Silicon)
-wget https://github.com/ehsaniara/worker/releases/latest/download/worker-cli-darwin-arm64.tar.gz
-tar -xzf worker-cli-darwin-arm64.tar.gz
-sudo mv worker-cli-darwin-arm64 /usr/local/bin/worker-cli
+wget https://github.com/ehsaniara/joblet/releases/latest/download/rnx-darwin-arm64.tar.gz
+tar -xzf rnx-darwin-arm64.tar.gz
+sudo mv rnx-darwin-arm64 /usr/local/bin/rnx
+
+# Windows
+# Download rnx-windows-amd64.exe from releases
 ```
 
 ### Build from Source
 
 ```bash
 # Any platform
-git clone https://github.com/ehsaniara/worker.git
-cd worker
-make cli
+git clone https://github.com/ehsaniara/joblet.git
+cd joblet
+make rnx
 ```
 
 ## ✅ Verification
@@ -298,25 +248,26 @@ make cli
 
 ```bash
 # Check service status
-sudo systemctl status worker
+sudo systemctl status joblet
 
 # Test certificate generation
-sudo ls -la /opt/worker/certs/
+sudo ls -la /opt/joblet/config/
 
 # Test gRPC endpoint
 telnet your-server 50051
 ```
 
-### Test CLI Client
+### Test RNX Client
 
 ```bash
-# Setup certificates (from server)
-scp user@server:/opt/worker/certs/ca-cert.pem ./certs/
-scp user@server:/opt/worker/certs/admin-client-cert.pem ./certs/client-cert.pem
-scp user@server:/opt/worker/certs/admin-client-key.pem ./certs/client-key.pem
+# Download client config from server
+scp user@server:/opt/joblet/config/rnx-config.yml ~/.rnx/
 
 # Test connection
-./cli --server your-server:50051 run echo "Hello World"
+rnx --config ~/.rnx/rnx-config.yml list
+
+# Or use auto-discovery
+rnx list  # Will find config/rnx-config.yml automatically
 ```
 
 ## 🔧 Troubleshooting Installation
@@ -324,26 +275,28 @@ scp user@server:/opt/worker/certs/admin-client-key.pem ./certs/client-key.pem
 ### Common Issues
 
 **Certificate Permission Errors**
+
 ```bash
 # Fix certificate permissions
-sudo chown $USER:$USER ./certs/*
-chmod 600 ./certs/*-key.pem
-chmod 644 ./certs/*-cert.pem
+sudo chown $USER:$USER ~/.rnx/rnx-config.yml
+chmod 600 ~/.rnx/rnx-config.yml
 ```
 
 **Service Won't Start**
+
 ```bash
 # Check logs
-sudo journalctl -u worker -n 50
+sudo journalctl -u joblet -n 50
 
 # Check cgroup permissions
 ls -la /sys/fs/cgroup/
 
 # Verify binary permissions
-ls -la /opt/worker/worker
+ls -la /opt/joblet/joblet
 ```
 
 **Connection Refused**
+
 ```bash
 # Check if service is listening
 sudo ss -tlnp | grep 50051
@@ -358,29 +311,29 @@ openssl s_client -connect your-server:50051
 
 ```bash
 # Stop service
-sudo systemctl stop worker
+sudo systemctl stop joblet
 
 # Backup current installation
-sudo cp -r /opt/worker /opt/worker.backup
+sudo cp -r /opt/joblet /opt/joblet.backup
 
 # Deploy new version
 make deploy-passwordless REMOTE_HOST=your-server
 
 # Verify upgrade
-sudo systemctl status worker
+sudo systemctl status joblet
 ```
 
-### Upgrading CLI
+### Upgrading RNX Client
 
 ```bash
 # Download latest version
-wget https://github.com/ehsaniara/worker/releases/latest/download/worker-cli-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m).tar.gz
+wget https://github.com/ehsaniara/joblet/releases/latest/download/rnx-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m).tar.gz
 
 # Replace existing binary
-tar -xzf worker-cli-*.tar.gz
-sudo mv worker-cli-* /usr/local/bin/worker-cli
+tar -xzf rnx-*.tar.gz
+sudo mv rnx-* /usr/local/bin/rnx
 ```
 
 ---
 
-**Next Steps**: After installation, see the [Basic Usage](Basic-Usage) guide to start using Job Worker.
+**Next Steps**: After installation, see the [Basic Usage](Basic-Usage) guide to start using Joblet.

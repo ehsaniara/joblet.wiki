@@ -1,6 +1,6 @@
-# Job Worker Wiki
+# Joblet Wiki
 
-Welcome to the **Job Worker** documentation! This is a high-performance distributed job execution system built in Go
+Welcome to the **Joblet** documentation! This is a high-performance distributed job execution system built in Go
 that provides secure remote command execution with comprehensive resource management and real-time monitoring
 capabilities.
 
@@ -62,7 +62,7 @@ capabilities.
 
 ```
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   CLI Client    │────│  gRPC Server    │────│   Job Worker    │
+│   RNX Client    │────│  Joblet Server  │────│   Job Process   │
 │  (Admin/Viewer) │    │  (TLS + Auth)   │    │   (Linux Only)  │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
                                │                        │
@@ -71,33 +71,32 @@ capabilities.
                        │  State Store   │      │  Process Mgmt   │
                        │  (In-Memory)   │      │ (Namespaces +   │
                        └────────────────┘      │   Cgroups)      │
-                                              └─────────────────┘
+                                               └─────────────────┘
 ```
 
 ## 🎯 Quick Example
 
 ```bash
 # Start a simple job
-./cli run echo "Hello, World!"
+rnx run echo "Hello, World!"
 
 # Run with resource limits
-./cli run --max-cpu=50 --max-memory=512 python3 script.py
+rnx run --max-cpu=50 --max-memory=512 python3 script.py
 
 # Monitor job status
-./cli list
-./cli log <job-id>
+rnx list
+rnx log <job-id>
 
 # Stop a job
-./cli stop <job-id>
+rnx stop <job-id>
 ```
 
 ## 📖 Getting Help
 
-- **Issues**: Report bugs and request features on [GitHub Issues](https://github.com/ehsaniara/worker/issues)
-- **Discussions**: Ask questions in [GitHub Discussions](https://github.com/ehsaniara/worker/discussions)
+- **Issues**: Report bugs and request features on [GitHub Issues](https://github.com/ehsaniara/joblet/issues)
+- **Discussions**: Ask questions in [GitHub Discussions](https://github.com/ehsaniara/joblet/discussions)
 - **Security**: Report security issues privately to the maintainers
 
 ---
 
-**Note**: This system requires Linux for full functionality. macOS is supported for CLI client and limited development
-use only.
+**Note**: This system requires Linux for full functionality. macOS is supported for RNX client and limited development use only.
